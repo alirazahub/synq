@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# builds
+.next/
+dist/
+out/
+
+# env
+.env
+.env.local
+.env*.local
+
+# logs & misc
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# test artifacts
+coverage/
+*.tsbuildinfo
+
+# user-shared files & images
+server/uploads/
+uploads/

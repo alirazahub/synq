@@ -1,0 +1,25 @@
+{
+  "name": "liveboard",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Real-time collaborative kanban — TypeScript monorepo (Next.js web + Socket.io server + shared contracts)",
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w liveboard-server\" \"npm run dev -w liveboard-web\"",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "prettier": "^3.4.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
