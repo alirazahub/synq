@@ -1,0 +1,1351 @@
+import express from "express";
+import { createServer } from "node:http";
+import { mkdirSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Server, type Socket } from "socket.io";
+import cors from "cors";
+import type { ZodSchema } from "zod";
+import {
+  boardCreateRequestSchema,
+  boardJoinSchema,
+  boardRenameSchema,
+  cardAssignSchema,
+  cardCommentSchema,
+  cardCreateSchema,
+  cardDeleteSchema,
+  cardFocusSchema,
+  cardLockSchema,
+  cardMoveSchema,
+  cardUnassignSchema,
+  cardUpdateSchema,
+  chatSendSchema,
+  checklistAddSchema,
+  checklistRemoveSchema,
+  checklistToggleSchema,
+  columnCreateSchema,
+  columnDeleteSchema,
+  columnMoveSchema,
+  columnRenameSchema,
+  callJoinSchema,
+  callSignalSchema,
+  columnSetWipSchema,
+  conversationCreateSchema,
+  cursorMoveSchema,
+  dmReactSchema,
+  dmSendSchema,
+  eventCreateSchema,
+  inviteCreateSchema,
+  linkAccessSchema,
+  loginSchema,
+  memberRemoveSchema,
+  memberSetRoleSchema,
+  orgOf,
+  registerSchema,
+  roleAtLeast,
+  type AppNotification,
+  type Board,
+  type BoardRole,
+  type CallPeerInfo,
+  type ChatMessage,
+  type ClientToServerEvents,
+  type Conversation,
+  type DirectMessage,
+  type NotificationType,
+  type OrgEvent,
+  type ServerToClientEvents,
+  type User,
+} from "@liveboard/shared";
+import { config } from "./config.js";
+import { logger } from "./logger.js";
+import { createStore } from "./store.js";
+import { BoardHistory } from "./history.js";
+import { TokenBucket } from "./rate-limit.js";
+import { metrics } from "./metrics.js";
+import { newId } from "./ids.js";
+import {
+  hashPassword,
+  readBearer,
+  requireAuth,
+  signToken,
+  verifyPassword,
+  verifyToken,
+  type AuthedRequest,
+  type TokenPayload,
+} from "./auth.js";
+import * as ops from "./board-ops.js";
+
+const app = express();
+app.use(cors({ origin: config.corsOrigins }));
+
+// Shared files & images live on disk next to the server process.
+const UPLOAD_DIR = join(process.cwd(), "uploads");
+mkdirSync(UPLOAD_DIR, { recursive: true });
+app.use(
+  "/uploads",
+  express.static(UPLOAD_DIR, { immutable: true, maxAge: "365d", index: false })
+);
+
+app.use(express.json({ limit: "64kb" }));
+app.use(
+  (err: Error, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError) return res.status(400).json({ error: "Malformed JSON body" });
+    next(err);
+  }
+);
+
+const httpServer = createServer(app);
+const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
+  cors: { origin: config.corsOrigins },
+});
+
+// Optional Redis adapter: enables horizontal scaling across instances
+if (config.REDIS_URL) {
+  const { createAdapter } = await import("@socket.io/redis-adapter");
+  const { default: Redis } = await import("ioredis");
+  const pub = new Redis(config.REDIS_URL);
+  const sub = pub.duplicate();
+  io.adapter(createAdapter(pub, sub));
+  logger.info("socket: Redis adapter enabled (multi-instance ready)");
+}
+
+const store = await createStore(config.DATABASE_URL);
+const history = new BoardHistory();
+const presence = new Map<string, Map<string, User>>(); // boardId -> socketId -> user
+const calls = new Map<string, Map<string, CallPeerInfo>>(); // convId -> socketId -> peer
+
+// Rate limits: mutations are cheap but not free; cursors are high-frequency by design.
+const mutationLimiter = new TokenBucket(20, 10);
+const cursorLimiter = new TokenBucket(90, 45);
+const authLimiter = new TokenBucket(10, 0.2); // login/register attempts per IP
+
+// Debounced persistence: coalesce rapid drag events into one write per board
+const saveTimers = new Map<string, NodeJS.Timeout>();
+function scheduleSave(boardId: string, board: Board) {
+  clearTimeout(saveTimers.get(boardId));
+  saveTimers.set(
+    boardId,
+    setTimeout(() => {
+      saveTimers.delete(boardId);
+      void store.saveBoard(boardId, board);
+    }, 400)
+  );
+}
+
+const chatTimers = new Map<string, NodeJS.Timeout>();
+function scheduleChatSave(boardId: string, messages: ChatMessage[]) {
+  clearTimeout(chatTimers.get(boardId));
+  chatTimers.set(
+    boardId,
+    setTimeout(() => {
+      chatTimers.delete(boardId);
+      void store.saveChat(boardId, messages);
+    }, 400)
+  );
+}
+
+/** Load a board and upgrade its shape if it predates newer fields. */
+async function loadBoard(boardId: string): Promise<Board | null> {
+  const board = await store.getBoard(boardId);
+  return board ? ops.normalizeBoard(board) : null;
+}
+
+const MAX_NOTIFICATIONS = 50;
+const MAX_DM_MESSAGES = 300;
+
+/** Persist a notification for a user and push it live to all their sockets. */
+async function notify(
+  userId: string,
+  type: NotificationType,
+  title: string,
+  body: string,
+  link: string
+): Promise<void> {
+  const item: AppNotification = {
+    id: newId("n"),
+    type,
+    title,
+    body,
+    link,
+    read: false,
+    ts: Date.now(),
+  };
+  const items = await store.getNotifications(userId);
+  items.unshift(item);
+  if (items.length > MAX_NOTIFICATIONS) items.length = MAX_NOTIFICATIONS;
+  await store.saveNotifications(userId, items);
+  io.to(`user:${userId}`).emit("notify:new", item);
+}
+
+/** The public demo board is auto-created and editable by anyone with the link. */
+async function getDemoBoard(): Promise<Board> {
+  const existing = await loadBoard("demo");
+  if (existing) return existing;
+  const board = ops.defaultBoard("demo", "Demo board", undefined, "editor");
+  await store.saveBoard("demo", board);
+  metrics.boardsCreatedTotal += 1;
+  return board;
+}
+
+function resolveRole(board: Board, account: TokenPayload | null): BoardRole | null {
+  if (account) {
+    const member = board.members[account.sub];
+    if (member) return member.role;
+  }
+  return board.linkAccess === "none" ? null : board.linkAccess;
+}
+
+/* ─── REST: health & observability ─────────────────────── */
+
+app.get("/health", (_req, res) => res.json({ ok: true, uptime: process.uptime() }));
+app.get("/metrics", (_req, res) => res.json(metrics.snapshot(presence.size)));
+
+/* ─── REST: auth ───────────────────────────────────────── */
+
+app.post("/api/auth/register", async (req, res) => {
+  if (!authLimiter.take(req.ip ?? "unknown")) {
+    metrics.rateLimitedTotal += 1;
+    return res.status(429).json({ error: "Too many attempts, try again later" });
+  }
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success)
+    return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid input" });
+  const { name, email, password } = parsed.data;
+  if (await store.getUserByEmail(email))
+    return res.status(409).json({ error: "An account with this email already exists" });
+  const user = {
+    id: newId("u", 12),
+    email,
+    name,
+    passHash: hashPassword(password),
+    createdAt: Date.now(),
+  };
+  await store.createUser(user);
+  logger.info("account created", { userId: user.id });
+  res.status(201).json({
+    token: signToken({ sub: user.id, name: user.name }),
+    account: { id: user.id, name: user.name, email: user.email },
+  });
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  if (!authLimiter.take(req.ip ?? "unknown")) {
+    metrics.rateLimitedTotal += 1;
+    return res.status(429).json({ error: "Too many attempts, try again later" });
+  }
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid input" });
+  const user = await store.getUserByEmail(parsed.data.email);
+  if (!user || !verifyPassword(parsed.data.password, user.passHash))
+    return res.status(401).json({ error: "Wrong email or password" });
+  res.json({
+    token: signToken({ sub: user.id, name: user.name }),
+    account: { id: user.id, name: user.name, email: user.email },
+  });
+});
+
+app.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
+  const user = await store.getUserById(req.auth!.sub);
+  if (!user) return res.status(401).json({ error: "Account no longer exists" });
+  res.json({ account: { id: user.id, name: user.name, email: user.email } });
+});
+
+/* ─── REST: boards ─────────────────────────────────────── */
+
+app.get("/api/boards", requireAuth, async (req: AuthedRequest, res) => {
+  res.json({ boards: await store.listBoardsForUser(req.auth!.sub) });
+});
+
+app.post("/api/boards", requireAuth, async (req: AuthedRequest, res) => {
+  const parsed = boardCreateRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
+  const id = newId("b", 12);
+  const board = ops.defaultBoard(
+    id,
+    parsed.data.name ?? "Untitled board",
+    { id: req.auth!.sub, name: req.auth!.name },
+    "none",
+    parsed.data.template ?? "kanban"
+  );
+  await store.saveBoard(id, board);
+  metrics.boardsCreatedTotal += 1;
+  logger.info("board created", { boardId: id, owner: req.auth!.sub });
+  res.status(201).json({ id, name: board.name });
+});
+
+app.get("/api/boards/:id/export", async (req, res) => {
+  const board = await loadBoard(String(req.params.id).slice(0, 64));
+  if (!board) return res.status(404).json({ error: "Board not found" });
+  const role = resolveRole(board, readBearer(req));
+  if (!role) return res.status(403).json({ error: "No access to this board" });
+  res.setHeader("Content-Disposition", `attachment; filename="liveboard-${board.id}.json"`);
+  res.json(board);
+});
+
+/* ─── REST: invites ────────────────────────────────────── */
+
+app.post("/api/boards/:id/invites", requireAuth, async (req: AuthedRequest, res) => {
+  const board = await loadBoard(String(req.params.id).slice(0, 64));
+  if (!board) return res.status(404).json({ error: "Board not found" });
+  if (board.members[req.auth!.sub]?.role !== "owner")
+    return res.status(403).json({ error: "Only the owner can invite" });
+  const parsed = inviteCreateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
+
+  // Direct invite: add an existing account as a member immediately.
+  // Restricted to the inviter's organization (same email domain); use a link
+  // invite to bring in people from outside the org.
+  if (parsed.data.email) {
+    const inviter = await store.getUserById(req.auth!.sub);
+    if (!inviter) return res.status(401).json({ error: "Account no longer exists" });
+    if (orgOf(parsed.data.email) !== orgOf(inviter.email))
+      return res.status(403).json({
+        error: `Direct invites are limited to your organization (@${orgOf(inviter.email)}). Share an invite link instead.`,
+      });
+    const target = await store.getUserByEmail(parsed.data.email);
+    if (!target) return res.status(404).json({ error: "No account with that email" });
+    if (board.members[target.id]) return res.status(409).json({ error: "Already a member" });
+    ops.addMember(board, target.id, target.name, parsed.data.role);
+    await store.saveBoard(board.id, board);
+    io.to(board.id).emit("board:state", board);
+    void notify(
+      target.id,
+      "board.invite",
+      `${inviter.name} invited you to "${board.name}"`,
+      `You joined as ${parsed.data.role}`,
+      `/board/${board.id}`
+    );
+    return res.status(201).json({ added: true, name: target.name });
+  }
+
+  // Link invite: multi-use token, role baked in.
+  const invite = {
+    token: newId("i", 20),
+    boardId: board.id,
+    role: parsed.data.role,
+    createdBy: req.auth!.sub,
+    createdAt: Date.now(),
+  };
+  await store.createInvite(invite);
+  res.status(201).json({ token: invite.token, role: invite.role });
+});
+
+app.get("/api/invites/:token", async (req, res) => {
+  const invite = await store.getInvite(String(req.params.token).slice(0, 64));
+  if (!invite) return res.status(404).json({ error: "Invite not found or expired" });
+  const board = await loadBoard(invite.boardId);
+  if (!board) return res.status(404).json({ error: "Board no longer exists" });
+  res.json({ boardName: board.name, role: invite.role });
+});
+
+app.post("/api/invites/:token/accept", requireAuth, async (req: AuthedRequest, res) => {
+  const invite = await store.getInvite(String(req.params.token).slice(0, 64));
+  if (!invite) return res.status(404).json({ error: "Invite not found or expired" });
+  const board = await loadBoard(invite.boardId);
+  if (!board) return res.status(404).json({ error: "Board no longer exists" });
+  ops.addMember(board, req.auth!.sub, req.auth!.name, invite.role);
+  await store.saveBoard(board.id, board);
+  io.to(board.id).emit("board:state", board);
+  res.json({ boardId: board.id });
+});
+
+/* ─── REST: file & image sharing ───────────────────────── */
+
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
+app.post(
+  "/api/upload",
+  requireAuth,
+  // Clients always send application/octet-stream; the real mime travels in a header.
+  express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }),
+  async (req: AuthedRequest, res) => {
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || body.length === 0)
+      return res.status(400).json({ error: "Empty upload" });
+    const rawName = String(req.query.name ?? "file").slice(0, 120);
+    // Keep the extension, drop anything path-like or exotic.
+    const safeName = rawName.replace(/[^a-zA-Z0-9_.() -]/g, "_");
+    const ext = (safeName.match(/\.[a-zA-Z0-9]{1,8}$/)?.[0] ?? "").toLowerCase();
+    const mime = String(req.headers["x-file-mime"] ?? "application/octet-stream").slice(0, 80);
+    const id = newId("f", 16);
+    const fileName = `${id}${ext}`;
+    try {
+      await writeFile(join(UPLOAD_DIR, fileName), body);
+    } catch (err) {
+      logger.error("upload write failed", { err: String(err) });
+      return res.status(500).json({ error: "Could not store the file" });
+    }
+    metrics.mutationsTotal += 1;
+    res.status(201).json({
+      attachment: { url: `/uploads/${fileName}`, name: safeName, size: body.length, mime },
+    });
+  }
+);
+
+/* ─── REST: organization directory ─────────────────────── */
+
+app.get("/api/org/people", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const org = orgOf(me.email);
+  const users = await store.listUsersByOrg(org);
+  res.json({
+    org,
+    people: users
+      .filter((u) => u.id !== me.id)
+      .map((u) => ({ id: u.id, name: u.name, email: u.email })),
+  });
+});
+
+/* ─── REST: notifications ──────────────────────────────── */
+
+/** Cards assigned to me across every board I belong to — powers the Today dashboard. */
+app.get("/api/me/tasks", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const summaries = await store.listBoardsForUser(userId);
+  const tasks: {
+    boardId: string;
+    boardName: string;
+    cardId: string;
+    title: string;
+    columnTitle: string;
+    priority: string;
+    due: number | null;
+    locked: boolean;
+  }[] = [];
+  for (const s of summaries) {
+    const board = await loadBoard(s.id);
+    if (!board) continue;
+    for (const col of board.columns) {
+      for (const cardId of col.cardIds) {
+        const card = board.cards[cardId];
+        if (!card || !card.assignees.includes(userId)) continue;
+        tasks.push({
+          boardId: board.id,
+          boardName: board.name,
+          cardId: card.id,
+          title: card.title,
+          columnTitle: col.title,
+          priority: card.priority,
+          due: card.dueDate ?? null,
+          locked: card.locked,
+        });
+      }
+    }
+  }
+  // Due-dated first (soonest at the top), then the rest by priority.
+  const rank: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
+  tasks.sort((a, b) => {
+    if (a.due !== null && b.due !== null) return a.due - b.due;
+    if (a.due !== null) return -1;
+    if (b.due !== null) return 1;
+    return (rank[a.priority] ?? 4) - (rank[b.priority] ?? 4);
+  });
+  res.json({ tasks });
+});
+
+app.get("/api/notifications", requireAuth, async (req: AuthedRequest, res) => {
+  res.json({ notifications: await store.getNotifications(req.auth!.sub) });
+});
+
+app.post("/api/notifications/read", requireAuth, async (req: AuthedRequest, res) => {
+  const items = await store.getNotifications(req.auth!.sub);
+  for (const n of items) n.read = true;
+  await store.saveNotifications(req.auth!.sub, items);
+  res.json({ ok: true });
+});
+
+/* ─── REST: scheduled meetings/events ── */
+
+app.post("/api/events", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const parsed = eventCreateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
+  const org = orgOf(me.email);
+
+  const otherIds = [...new Set(parsed.data.participantIds)].filter((id) => id !== me.id);
+  const others = await Promise.all(otherIds.map((id) => store.getUserById(id)));
+  for (const u of others) {
+    if (!u) return res.status(404).json({ error: "One of those accounts no longer exists" });
+    if (orgOf(u.email) !== org)
+      return res.status(403).json({ error: `${u.name} is outside your organization (@${org})` });
+  }
+  let conversationId = parsed.data.conversationId ?? null;
+  if (conversationId) {
+    const conv = await store.getConversation(conversationId);
+    if (!conv || !conv.memberIds.includes(me.id))
+      return res.status(403).json({ error: "You are not in that conversation" });
+  }
+
+  const participants = [me, ...(others as NonNullable<(typeof others)[number]>[])];
+
+  // Meetings with attendees get a call room: a group conversation named
+  // after the meeting, so "Join call" works from Today/Calendar/Inbox.
+  if (!conversationId && participants.length >= 2) {
+    const conv: Conversation = {
+      id: newId("cv", 12),
+      kind: "group",
+      name: parsed.data.title.slice(0, 60),
+      org,
+      memberIds: participants.map((p) => p.id),
+      memberNames: Object.fromEntries(participants.map((p) => [p.id, p.name])),
+      createdBy: me.id,
+      createdAt: Date.now(),
+      lastTs: Date.now(),
+      lastPreview: "",
+    };
+    await store.saveConversation(conv);
+    conversationId = conv.id;
+    for (const u of others) io.to(`user:${u!.id}`).emit("conv:new", conv);
+  }
+
+  const event: OrgEvent = {
+    id: newId("ev", 12),
+    title: parsed.data.title,
+    org,
+    createdBy: me.id,
+    createdByName: me.name,
+    participantIds: participants.map((p) => p.id),
+    participantNames: Object.fromEntries(participants.map((p) => [p.id, p.name])),
+    conversationId,
+    startTs: parsed.data.startTs,
+    durationMin: parsed.data.durationMin,
+    createdAt: Date.now(),
+  };
+  await store.saveEvent(event);
+
+  const when = new Date(event.startTs).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  for (const u of others) {
+    void notify(
+      u!.id,
+      "event.invite",
+      `${me.name} invited you: "${event.title}"`,
+      `${when} · ${event.durationMin} min`,
+      "/calendar"
+    );
+  }
+  res.status(201).json({ event });
+});
+
+app.get("/api/events", requireAuth, async (req: AuthedRequest, res) => {
+  const now = Date.now();
+  const events = await store.listEventsForUser(
+    req.auth!.sub,
+    now - 7 * 86_400_000,
+    now + 21 * 86_400_000
+  );
+  res.json({ events });
+});
+
+app.delete("/api/events/:id", requireAuth, async (req: AuthedRequest, res) => {
+  const ev = await store.getEvent(req.params.id ?? "");
+  if (!ev) return res.status(404).json({ error: "Event not found" });
+  if (ev.createdBy !== req.auth!.sub)
+    return res.status(403).json({ error: "Only the organizer can cancel a meeting" });
+  await store.deleteEvent(ev.id);
+  res.json({ ok: true });
+});
+
+/* ─── REST: create a card on a board (powers the chat /task command) ── */
+
+app.post("/api/boards/:id/cards", requireAuth, async (req: AuthedRequest, res) => {
+  const board = await loadBoard(req.params.id ?? "");
+  if (!board) return res.status(404).json({ error: "Board not found" });
+  const member = board.members[req.auth!.sub];
+  if (!member || !roleAtLeast(member.role, "editor"))
+    return res.status(403).json({ error: "You need editor access on that board" });
+
+  const body = (req.body ?? {}) as { title?: unknown; columnId?: unknown; assignSelf?: unknown };
+  const title = typeof body.title === "string" ? body.title.trim().slice(0, 140) : "";
+  if (!title) return res.status(400).json({ error: "Task title is required" });
+  const columnId =
+    typeof body.columnId === "string" && board.columns.some((c) => c.id === body.columnId)
+      ? body.columnId
+      : board.columns[0]?.id;
+  if (!columnId) return res.status(400).json({ error: "Board has no columns" });
+
+  const actor = {
+    name: member.name,
+    color: "#a5b4fc",
+    userId: req.auth!.sub,
+    role: member.role,
+  };
+  const snapshot = structuredClone(board);
+  let cardId: string;
+  try {
+    ops.createCard(board, actor, columnId, title);
+    const col = board.columns.find((c) => c.id === columnId)!;
+    cardId = col.cardIds[col.cardIds.length - 1]!;
+    if (body.assignSelf === true) ops.assignCard(board, actor, cardId, req.auth!.sub);
+  } catch (err) {
+    if (err instanceof ops.OpError) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+  history.record(board.id, snapshot);
+  scheduleSave(board.id, board);
+  io.to(board.id).emit("board:state", board);
+  const latest = board.activity[0];
+  if (latest) io.to(board.id).emit("activity:new", latest);
+  res.status(201).json({ cardId, boardId: board.id, boardName: board.name });
+});
+
+/* ─── REST: workspace overview (analytics across my boards) ── */
+
+app.get("/api/me/overview", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const summaries = await store.listBoardsForUser(userId);
+  const now = Date.now();
+  const weekAgo = now - 7 * 86_400_000;
+
+  const boards: { id: string; name: string; total: number; done: number; overdue: number }[] = [];
+  const load = new Map<string, { userId: string; name: string; count: number; overdue: number }>();
+  const activity: (Board["activity"][number] & { boardId: string; boardName: string })[] = [];
+  let doneThisWeek = 0;
+  let overdueTotal = 0;
+  let unassigned = 0;
+
+  for (const s of summaries) {
+    const board = await loadBoard(s.id);
+    if (!board) continue;
+    const lastColId = board.columns[board.columns.length - 1]?.id;
+    let bTotal = 0;
+    let bDone = 0;
+    let bOverdue = 0;
+    for (const col of board.columns) {
+      for (const cid of col.cardIds) {
+        const card = board.cards[cid];
+        if (!card) continue;
+        bTotal += 1;
+        const isDone = col.id === lastColId;
+        if (isDone) {
+          bDone += 1;
+          if (card.updatedAt >= weekAgo) doneThisWeek += 1;
+          continue;
+        }
+        const isOverdue = card.dueDate !== null && card.dueDate < now;
+        if (isOverdue) {
+          bOverdue += 1;
+          overdueTotal += 1;
+        }
+        if (card.assignees.length === 0) unassigned += 1;
+        for (const a of card.assignees) {
+          const cur = load.get(a) ?? {
+            userId: a,
+            name: board.members[a]?.name ?? "Former member",
+            count: 0,
+            overdue: 0,
+          };
+          cur.count += 1;
+          if (isOverdue) cur.overdue += 1;
+          load.set(a, cur);
+        }
+      }
+    }
+    boards.push({ id: board.id, name: board.name, total: bTotal, done: bDone, overdue: bOverdue });
+    for (const entry of board.activity.slice(0, 6))
+      activity.push({ ...entry, boardId: board.id, boardName: board.name });
+  }
+  activity.sort((a, b) => b.ts - a.ts);
+
+  res.json({
+    kpis: { boards: summaries.length, doneThisWeek, overdue: overdueTotal, unassigned },
+    boards,
+    load: [...load.values()].sort((a, b) => b.count - a.count),
+    activity: activity.slice(0, 12),
+  });
+});
+
+/* ─── REST: org-scoped conversations (DMs & group chats) ── */
+
+app.get("/api/conversations", requireAuth, async (req: AuthedRequest, res) => {
+  res.json({ conversations: await store.listConversationsForUser(req.auth!.sub) });
+});
+
+app.post("/api/conversations", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const parsed = conversationCreateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
+  const org = orgOf(me.email);
+
+  // Resolve the other members and enforce the same-organization rule.
+  const otherIds =
+    parsed.data.kind === "dm"
+      ? [parsed.data.userId]
+      : [...new Set(parsed.data.memberIds)].filter((id) => id !== me.id);
+  if (otherIds.length === 0) return res.status(400).json({ error: "Pick at least one person" });
+  const others = await Promise.all(otherIds.map((id) => store.getUserById(id)));
+  for (const u of others) {
+    if (!u) return res.status(404).json({ error: "One of those accounts no longer exists" });
+    if (orgOf(u.email) !== org)
+      return res.status(403).json({
+        error: `${u.name} is outside your organization (@${org}) — messaging is org-only`,
+      });
+  }
+  const members = [me, ...(others as NonNullable<(typeof others)[number]>[])];
+
+  // DMs are unique per pair: reuse the existing conversation when there is one.
+  if (parsed.data.kind === "dm") {
+    const mine = await store.listConversationsForUser(me.id);
+    const existing = mine.find(
+      (c) => c.kind === "dm" && c.memberIds.includes(otherIds[0]!)
+    );
+    if (existing) return res.json({ conversation: existing, existing: true });
+  }
+
+  const conv: Conversation = {
+    id: newId("cv", 12),
+    kind: parsed.data.kind,
+    name: parsed.data.kind === "group" ? parsed.data.name : "",
+    org,
+    memberIds: members.map((m) => m.id),
+    memberNames: Object.fromEntries(members.map((m) => [m.id, m.name])),
+    createdBy: me.id,
+    createdAt: Date.now(),
+    lastTs: Date.now(),
+    lastPreview: "",
+  };
+  await store.saveConversation(conv);
+
+  // Everyone else learns about the new conversation in real time.
+  for (const u of others) {
+    io.to(`user:${u!.id}`).emit("conv:new", conv);
+    if (conv.kind === "group") {
+      void notify(
+        u!.id,
+        "chat.group",
+        `${me.name} added you to "${conv.name}"`,
+        `Group chat in @${org}`,
+        `/messages?c=${conv.id}`
+      );
+    }
+  }
+  res.status(201).json({ conversation: conv });
+});
+
+app.get("/api/conversations/:id/messages", requireAuth, async (req: AuthedRequest, res) => {
+  const conv = await store.getConversation(String(req.params.id).slice(0, 64));
+  if (!conv || !conv.memberIds.includes(req.auth!.sub))
+    return res.status(404).json({ error: "Conversation not found" });
+  const messages = await store.getMessages(conv.id);
+  // Backfill fields for messages stored before attachments/reactions existed.
+  for (const m of messages) {
+    m.attachment ??= null;
+    m.reactions ??= {};
+  }
+  res.json({ conversation: conv, messages });
+});
+
+/* ─── Socket handling ──────────────────────────────────── */
+
+type AppSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+
+interface SocketState {
+  boardId: string | null;
+  user: User | null;
+  account: TokenPayload | null;
+  role: BoardRole | null;
+}
+
+// Authenticate the socket once at connection; guests are allowed (role decided per board).
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token as string | undefined;
+  (socket.data as SocketState).account = token ? verifyToken(token) : null;
+  next();
+});
+
+function emitError(socket: AppSocket, code: string, message: string) {
+  socket.emit("server:error", { code, message });
+}
+
+io.on("connection", (socket: AppSocket) => {
+  metrics.connectionsTotal += 1;
+  metrics.connectionsCurrent += 1;
+  const state = socket.data as SocketState;
+  state.boardId ??= null;
+  state.user ??= null;
+  state.role ??= null;
+
+  // Authenticated users get a personal room so notifications and DMs reach
+  // every tab they have open, regardless of which board (if any) it shows.
+  if (state.account) socket.join(`user:${state.account.sub}`);
+
+  function emitMeta(boardId: string) {
+    io.to(boardId)
+      .fetchSockets()
+      .then((sockets) => {
+        for (const s of sockets) {
+          const st = s.data as SocketState;
+          s.emit("board:meta", {
+            canUndo: history.canUndo(boardId),
+            canRedo: history.canRedo(boardId),
+            role: st.role ?? "viewer",
+          });
+        }
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Wraps a mutation handler with the full pipeline: authorize (editor+) →
+   * validate → rate-limit → snapshot for undo → apply → persist → broadcast.
+   * The server stays authoritative: every mutation rebroadcasts full state.
+   */
+  function mutation<T>(
+    schema: ZodSchema<T>,
+    apply: (board: Board, data: T) => void,
+    opts: { minRole?: BoardRole; undoable?: boolean } = {}
+  ) {
+    const { minRole = "editor", undoable = true } = opts;
+    return async (raw: unknown) => {
+      if (!state.boardId || !state.user || !state.role) return;
+      if (!roleAtLeast(state.role, minRole))
+        return emitError(socket, "forbidden", `You need ${minRole} access for that`);
+      const parsed = schema.safeParse(raw);
+      if (!parsed.success) {
+        metrics.validationErrorsTotal += 1;
+        return emitError(socket, "invalid", "Invalid payload");
+      }
+      if (!mutationLimiter.take(socket.id)) {
+        metrics.rateLimitedTotal += 1;
+        return emitError(socket, "rate_limited", "Slow down — too many actions");
+      }
+      try {
+        const board = await loadBoard(state.boardId);
+        if (!board) return emitError(socket, "not_found", "Board not found");
+        const snapshot = structuredClone(board);
+        apply(board, parsed.data);
+        // Only successful mutations become undo steps — a failed op must not
+        // push the current state onto the stack and turn undo into a no-op.
+        if (undoable) history.record(state.boardId, snapshot);
+        metrics.mutationsTotal += 1;
+        scheduleSave(state.boardId, board);
+        io.to(state.boardId).emit("board:state", board);
+        const latest = board.activity[0];
+        if (latest) io.to(state.boardId).emit("activity:new", latest);
+        emitMeta(state.boardId);
+      } catch (err) {
+        if (err instanceof ops.OpError) return emitError(socket, err.code, err.message);
+        logger.error("mutation failed", { boardId: state.boardId, err: String(err) });
+        emitError(socket, "internal", "Something went wrong");
+      }
+    };
+  }
+
+  socket.on("board:join", async (raw) => {
+    const parsed = boardJoinSchema.safeParse(raw);
+    if (!parsed.success) {
+      metrics.validationErrorsTotal += 1;
+      return emitError(socket, "invalid", "Invalid join payload");
+    }
+    const boardId = parsed.data.boardId;
+    const board = boardId === "demo" ? await getDemoBoard() : await loadBoard(boardId);
+    if (!board) return emitError(socket, "not_found", "This board does not exist");
+
+    const role = resolveRole(board, state.account);
+    if (!role)
+      return emitError(socket, "forbidden", "You do not have access to this board");
+
+    // Leave the previous board if re-joining
+    if (state.boardId) {
+      socket.leave(state.boardId);
+      presence.get(state.boardId)?.delete(socket.id);
+    }
+    state.boardId = boardId;
+    state.role = role;
+    state.user = {
+      id: socket.id,
+      // Authenticated users appear under their account name.
+      name: state.account?.name ?? parsed.data.user.name,
+      color: parsed.data.user.color,
+      userId: state.account?.sub ?? null,
+      role,
+    };
+    socket.join(boardId);
+    if (!presence.has(boardId)) presence.set(boardId, new Map());
+    presence.get(boardId)!.set(socket.id, state.user);
+
+    socket.emit("board:state", board);
+    socket.emit("board:meta", {
+      canUndo: history.canUndo(boardId),
+      canRedo: history.canRedo(boardId),
+      role,
+    });
+    socket.emit("chat:history", await store.getChat(boardId));
+    io.to(boardId).emit("presence:update", [...presence.get(boardId)!.values()]);
+    logger.debug("joined board", { boardId, user: state.user.name, role });
+  });
+
+  socket.on("cursor:move", (raw) => {
+    if (!state.boardId) return;
+    if (!cursorLimiter.take(socket.id)) return; // silently drop, cursors are best-effort
+    const parsed = cursorMoveSchema.safeParse(raw);
+    if (!parsed.success) return;
+    metrics.cursorPacketsTotal += 1;
+    socket.volatile
+      .to(state.boardId)
+      .emit("cursor:move", { id: socket.id, x: parsed.data.x, y: parsed.data.y });
+  });
+
+  /* Chat: any role can talk; separate from board state and undo history. */
+  socket.on("chat:send", async (raw) => {
+    if (!state.boardId || !state.user) return;
+    const parsed = chatSendSchema.safeParse(raw);
+    if (!parsed.success) {
+      metrics.validationErrorsTotal += 1;
+      return emitError(socket, "invalid", "Invalid message");
+    }
+    if (!mutationLimiter.take(socket.id)) {
+      metrics.rateLimitedTotal += 1;
+      return emitError(socket, "rate_limited", "Slow down — too many messages");
+    }
+    const message: ChatMessage = {
+      id: newId("msg"),
+      userId: state.user.userId,
+      author: state.user.name,
+      authorColor: state.user.color,
+      text: parsed.data.text,
+      ts: Date.now(),
+    };
+    const messages = await store.getChat(state.boardId);
+    messages.push(message);
+    if (messages.length > 200) messages.splice(0, messages.length - 200);
+    scheduleChatSave(state.boardId, messages);
+    io.to(state.boardId).emit("chat:new", message);
+  });
+
+  /* Org DMs & group chats: account-scoped, independent of any board. */
+  socket.on("dm:send", async (raw) => {
+    if (!state.account) return emitError(socket, "auth", "Sign in to send messages");
+    const parsed = dmSendSchema.safeParse(raw);
+    if (!parsed.success) {
+      metrics.validationErrorsTotal += 1;
+      return emitError(socket, "invalid", "Invalid message");
+    }
+    if (!mutationLimiter.take(socket.id)) {
+      metrics.rateLimitedTotal += 1;
+      return emitError(socket, "rate_limited", "Slow down — too many messages");
+    }
+    const conv = await store.getConversation(parsed.data.convId);
+    if (!conv || !conv.memberIds.includes(state.account.sub))
+      return emitError(socket, "not_found", "Conversation not found");
+
+    if (!parsed.data.text && !parsed.data.attachment)
+      return emitError(socket, "invalid", "Message needs text or a file");
+
+    const message: DirectMessage = {
+      id: newId("dm"),
+      convId: conv.id,
+      authorId: state.account.sub,
+      authorName: state.account.name,
+      text: parsed.data.text,
+      attachment: parsed.data.attachment ?? null,
+      reactions: {},
+      ts: Date.now(),
+    };
+    const messages = await store.getMessages(conv.id);
+    messages.push(message);
+    if (messages.length > MAX_DM_MESSAGES) messages.splice(0, messages.length - MAX_DM_MESSAGES);
+    await store.saveMessages(conv.id, messages);
+    conv.lastTs = message.ts;
+    const preview = message.text || `📎 ${message.attachment?.name ?? "file"}`;
+    conv.lastPreview = `${message.authorName}: ${preview.slice(0, 80)}`;
+    await store.saveConversation(conv);
+
+    for (const memberId of conv.memberIds) {
+      io.to(`user:${memberId}`).emit("dm:new", message);
+      if (memberId === state.account.sub) continue;
+      // Members with no open tab get a persistent notification instead of
+      // one bell entry per message for people already watching the thread.
+      const online = (io.sockets.adapter.rooms.get(`user:${memberId}`)?.size ?? 0) > 0;
+      if (!online) {
+        const from = conv.kind === "group" ? `${message.authorName} in "${conv.name}"` : message.authorName;
+        void notify(
+          memberId,
+          "chat.message",
+          `New message from ${from}`,
+          (message.text || `📎 ${message.attachment?.name ?? "file"}`).slice(0, 100),
+          `/messages?c=${conv.id}`
+        );
+      }
+    }
+  });
+
+  /* ── Calls: the server only relays signaling; audio/video is peer-to-peer ── */
+
+  const joinedCalls = new Set<string>();
+
+  async function broadcastCallCount(convId: string) {
+    const conv = await store.getConversation(convId);
+    if (!conv) return;
+    const count = calls.get(convId)?.size ?? 0;
+    for (const memberId of conv.memberIds)
+      io.to(`user:${memberId}`).emit("call:count", { convId, count });
+  }
+
+  function leaveCall(convId: string) {
+    const room = calls.get(convId);
+    if (!room?.has(socket.id)) return;
+    room.delete(socket.id);
+    if (room.size === 0) calls.delete(convId);
+    joinedCalls.delete(convId);
+    for (const peerId of room.keys())
+      io.to(peerId).emit("call:peer-left", { convId, id: socket.id });
+    void broadcastCallCount(convId);
+  }
+
+  socket.on("call:join", async (raw) => {
+    if (!state.account) return emitError(socket, "auth", "Sign in to join calls");
+    const parsed = callJoinSchema.safeParse(raw);
+    if (!parsed.success) return emitError(socket, "invalid", "Invalid call payload");
+    const conv = await store.getConversation(parsed.data.convId);
+    if (!conv || !conv.memberIds.includes(state.account.sub))
+      return emitError(socket, "not_found", "Conversation not found");
+
+    if (!calls.has(conv.id)) calls.set(conv.id, new Map());
+    const room = calls.get(conv.id)!;
+    if (room.size >= 8) return emitError(socket, "limit", "Calls support up to 8 people");
+    const me: CallPeerInfo = { id: socket.id, userId: state.account.sub, name: state.account.name };
+    const isFirst = room.size === 0;
+    const existing = [...room.values()];
+    room.set(socket.id, me);
+    joinedCalls.add(conv.id);
+
+    // Joiner gets the current roster and will send WebRTC offers to each peer.
+    socket.emit("call:peers", { convId: conv.id, peers: existing });
+    for (const peer of existing)
+      io.to(peer.id).emit("call:peer-joined", { convId: conv.id, peer: me });
+
+    if (isFirst) {
+      const label = conv.kind === "group" ? `"${conv.name}"` : "your chat";
+      for (const memberId of conv.memberIds) {
+        if (memberId === state.account.sub) continue;
+        void notify(
+          memberId,
+          "call.started",
+          `${state.account.name} started a call in ${label}`,
+          "Click to join",
+          `/messages?c=${conv.id}`
+        );
+      }
+    }
+    void broadcastCallCount(conv.id);
+  });
+
+  socket.on("call:leave", (raw) => {
+    const parsed = callJoinSchema.safeParse(raw);
+    if (parsed.success) leaveCall(parsed.data.convId);
+  });
+
+  socket.on("call:signal", (raw) => {
+    const parsed = callSignalSchema.safeParse(raw);
+    if (!parsed.success) return;
+    const room = calls.get(parsed.data.convId);
+    // Both ends must actually be in the call — no relaying to arbitrary sockets.
+    if (!room?.has(socket.id) || !room.has(parsed.data.to)) return;
+    io.to(parsed.data.to).emit("call:signal", {
+      convId: parsed.data.convId,
+      from: socket.id,
+      data: parsed.data.data,
+    });
+  });
+
+  /* Emoji reactions: toggle per user, broadcast the updated reaction map. */
+  socket.on("dm:react", async (raw) => {
+    if (!state.account) return;
+    const parsed = dmReactSchema.safeParse(raw);
+    if (!parsed.success) return emitError(socket, "invalid", "Invalid reaction");
+    if (!mutationLimiter.take(socket.id)) return;
+    const conv = await store.getConversation(parsed.data.convId);
+    if (!conv || !conv.memberIds.includes(state.account.sub))
+      return emitError(socket, "not_found", "Conversation not found");
+    const messages = await store.getMessages(conv.id);
+    const message = messages.find((m) => m.id === parsed.data.messageId);
+    if (!message) return emitError(socket, "not_found", "Message not found");
+    message.reactions ??= {};
+    const uid = state.account.sub;
+    const list = message.reactions[parsed.data.emoji] ?? [];
+    message.reactions[parsed.data.emoji] = list.includes(uid)
+      ? list.filter((id) => id !== uid)
+      : [...list, uid];
+    if (message.reactions[parsed.data.emoji]!.length === 0)
+      delete message.reactions[parsed.data.emoji];
+    await store.saveMessages(conv.id, messages);
+    for (const memberId of conv.memberIds) {
+      io.to(`user:${memberId}`).emit("dm:react", {
+        convId: conv.id,
+        messageId: message.id,
+        reactions: message.reactions,
+      });
+    }
+  });
+
+  socket.on(
+    "board:rename",
+    mutation(boardRenameSchema, (b, d) => ops.renameBoard(b, state.user!, d.name))
+  );
+  socket.on(
+    "card:create",
+    mutation(cardCreateSchema, (b, d) => ops.createCard(b, state.user!, d.columnId, d.title))
+  );
+  socket.on(
+    "card:update",
+    mutation(cardUpdateSchema, (b, d) => ops.updateCard(b, state.user!, d.cardId, d.patch))
+  );
+  socket.on(
+    "card:move",
+    mutation(cardMoveSchema, (b, d) =>
+      ops.moveCard(b, state.user!, d.cardId, d.from, d.to, d.index)
+    )
+  );
+  socket.on(
+    "card:delete",
+    mutation(cardDeleteSchema, (b, d) => ops.deleteCard(b, state.user!, d.cardId))
+  );
+  socket.on(
+    "card:comment",
+    mutation(cardCommentSchema, (b, d) => ops.commentOnCard(b, state.user!, d.cardId, d.text))
+  );
+
+  /* Assignment & locking: content-adjacent security, so never undoable —
+   * otherwise an editor could Ctrl+Z themselves back onto a locked card. */
+  socket.on(
+    "card:assign",
+    mutation(cardAssignSchema, (b, d) => ops.assignCard(b, state.user!, d.cardId, d.userId), {
+      undoable: false,
+    })
+  );
+  socket.on(
+    "card:unassign",
+    mutation(cardUnassignSchema, (b, d) => ops.unassignCard(b, state.user!, d.cardId, d.userId), {
+      undoable: false,
+    })
+  );
+  socket.on(
+    "card:set-lock",
+    mutation(cardLockSchema, (b, d) => ops.setCardLock(b, state.user!, d.cardId, d.locked), {
+      undoable: false,
+    })
+  );
+  socket.on(
+    "column:create",
+    mutation(columnCreateSchema, (b, d) => ops.createColumn(b, state.user!, d.title))
+  );
+  socket.on(
+    "column:rename",
+    mutation(columnRenameSchema, (b, d) => ops.renameColumn(b, state.user!, d.columnId, d.title))
+  );
+  socket.on(
+    "column:move",
+    mutation(columnMoveSchema, (b, d) => ops.moveColumn(b, state.user!, d.columnId, d.index))
+  );
+  socket.on(
+    "column:delete",
+    mutation(columnDeleteSchema, (b, d) => ops.deleteColumn(b, state.user!, d.columnId))
+  );
+  socket.on(
+    "column:set-wip",
+    mutation(columnSetWipSchema, (b, d) => ops.setWipLimit(b, state.user!, d.columnId, d.limit))
+  );
+  socket.on(
+    "checklist:add",
+    mutation(checklistAddSchema, (b, d) => ops.addChecklistItem(b, state.user!, d.cardId, d.text))
+  );
+  socket.on(
+    "checklist:toggle",
+    mutation(checklistToggleSchema, (b, d) =>
+      ops.toggleChecklistItem(b, state.user!, d.cardId, d.itemId)
+    )
+  );
+  socket.on(
+    "checklist:remove",
+    mutation(checklistRemoveSchema, (b, d) =>
+      ops.removeChecklistItem(b, state.user!, d.cardId, d.itemId)
+    )
+  );
+
+  /* Lightweight presence relays: volatile, no persistence, no undo. */
+  socket.on("card:focus", (raw) => {
+    if (!state.boardId) return;
+    const parsed = cardFocusSchema.safeParse(raw);
+    if (!parsed.success) return;
+    socket.to(state.boardId).emit("card:focus", { id: socket.id, cardId: parsed.data.cardId });
+  });
+
+  socket.on("chat:typing", () => {
+    if (!state.boardId || !state.user) return;
+    if (!cursorLimiter.take(socket.id)) return;
+    socket.volatile
+      .to(state.boardId)
+      .emit("chat:typing", { id: socket.id, name: state.user.name });
+  });
+
+  /* Member management: owner only, never undoable (security must not time-travel). */
+  socket.on(
+    "member:set-role",
+    mutation(
+      memberSetRoleSchema,
+      (b, d) => {
+        ops.setMemberRole(b, state.user!, d.userId, d.role);
+        syncLiveRoles(b);
+      },
+      { minRole: "owner", undoable: false }
+    )
+  );
+  socket.on(
+    "member:remove",
+    mutation(
+      memberRemoveSchema,
+      (b, d) => {
+        ops.removeMember(b, state.user!, d.userId);
+        void kickUser(b, d.userId);
+      },
+      { minRole: "owner", undoable: false }
+    )
+  );
+  socket.on(
+    "board:set-link-access",
+    mutation(linkAccessSchema, (b, d) => ops.setLinkAccess(b, state.user!, d.access), {
+      minRole: "owner",
+      undoable: false,
+    })
+  );
+
+  /** After a role change, update live sockets of that user so enforcement is immediate. */
+  function syncLiveRoles(board: Board) {
+    io.to(board.id)
+      .fetchSockets()
+      .then((sockets) => {
+        const room = presence.get(board.id);
+        for (const s of sockets) {
+          const st = s.data as SocketState;
+          if (!st.account) continue;
+          const member = board.members[st.account.sub];
+          if (member && st.role !== member.role) {
+            st.role = member.role;
+            if (st.user) st.user.role = member.role;
+            if (st.user && room) room.set(s.id, st.user);
+          }
+        }
+        if (room) io.to(board.id).emit("presence:update", [...room.values()]);
+      })
+      .catch(() => {});
+  }
+
+  /** Removed members lose access instantly, not on next refresh. */
+  async function kickUser(board: Board, userId: string) {
+    const sockets = await io.to(board.id).fetchSockets();
+    const room = presence.get(board.id);
+    for (const s of sockets) {
+      const st = s.data as SocketState;
+      if (st.account?.sub !== userId) continue;
+      st.boardId = null;
+      st.role = null;
+      s.leave(board.id);
+      room?.delete(s.id);
+      s.emit("server:error", { code: "removed", message: "You were removed from this board" });
+    }
+    if (room) io.to(board.id).emit("presence:update", [...room.values()]);
+  }
+
+  async function timeTravel(direction: "undo" | "redo") {
+    if (!state.boardId || !state.user || !state.role) return;
+    if (!roleAtLeast(state.role, "editor")) return;
+    if (!mutationLimiter.take(socket.id)) return;
+    const current = await loadBoard(state.boardId);
+    if (!current) return;
+    const next =
+      direction === "undo"
+        ? history.undo(state.boardId, current)
+        : history.redo(state.boardId, current);
+    if (!next) return;
+    // Membership and sharing settings must never time-travel.
+    next.ownerId = current.ownerId;
+    next.members = current.members;
+    next.linkAccess = current.linkAccess;
+    // Same for per-card assignment/locks: undo must not reopen a locked card.
+    for (const [id, card] of Object.entries(next.cards)) {
+      const cur = current.cards[id];
+      if (cur) {
+        card.assignees = cur.assignees;
+        card.locked = cur.locked;
+      }
+    }
+    const entry =
+      direction === "undo"
+        ? { type: "board.undo" as const, msg: "undid the last change" }
+        : { type: "board.redo" as const, msg: "redid a change" };
+    next.activity.unshift({
+      id: newId("a"),
+      type: entry.type,
+      actor: state.user.name,
+      actorColor: state.user.color,
+      message: entry.msg,
+      ts: Date.now(),
+    });
+    // Cancel any pending debounced save of the pre-undo state, then persist immediately.
+    clearTimeout(saveTimers.get(state.boardId));
+    saveTimers.delete(state.boardId);
+    await store.saveBoard(state.boardId, next);
+    io.to(state.boardId).emit("board:state", next);
+    io.to(state.boardId).emit("activity:new", next.activity[0]!);
+    emitMeta(state.boardId);
+  }
+  socket.on("board:undo", () => void timeTravel("undo"));
+  socket.on("board:redo", () => void timeTravel("redo"));
+
+  socket.on("disconnect", () => {
+    metrics.connectionsCurrent -= 1;
+    mutationLimiter.drop(socket.id);
+    cursorLimiter.drop(socket.id);
+    for (const convId of [...joinedCalls]) leaveCall(convId);
+    if (!state.boardId) return;
+    const room = presence.get(state.boardId);
+    if (!room) return;
+    room.delete(socket.id);
+    if (room.size === 0) {
+      presence.delete(state.boardId);
+      history.drop(state.boardId); // free undo memory once a board is empty
+    } else {
+      io.to(state.boardId).emit("presence:update", [...room.values()]);
+    }
+    io.to(state.boardId).emit("cursor:leave", { id: socket.id });
+  });
+});
+
+/* ─── Lifecycle ────────────────────────────────────────── */
+
+/**
+ * Retry EADDRINUSE a few times: during `tsx watch` restarts the previous
+ * process may still be draining its graceful shutdown when we try to bind.
+ */
+function listenWithRetry(attempt = 0) {
+  httpServer.once("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE" && attempt < 20) {
+      logger.warn(`port ${config.PORT} busy, retrying (${attempt + 1}/20)`);
+      setTimeout(() => listenWithRetry(attempt + 1), 500);
+    } else {
+      throw err;
+    }
+  });
+  httpServer.listen(config.PORT, () => logger.info(`liveboard server on :${config.PORT}`));
+}
+listenWithRetry();
+
+async function shutdown(signal: string) {
+  logger.info(`${signal} received, shutting down`);
+  // Flush pending debounced saves before exit
+  for (const t of saveTimers.values()) clearTimeout(t);
+  for (const t of chatTimers.values()) clearTimeout(t);
+  io.close();
+  await store.close();
+  httpServer.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
