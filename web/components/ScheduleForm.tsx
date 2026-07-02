@@ -1,0 +1,127 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { OrgEvent, OrgPerson } from "@liveboard/shared";
+import { SOCKET_URL } from "../lib/socket";
+import { authHeaders } from "../lib/auth";
+
+/** Round now up to the next half hour, formatted for <input type="datetime-local">. */
+function nextSlotLocal(): string {
+  const d = new Date(Date.now() + 30 * 60_000);
+  d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Create-meeting form: title, time, duration, org participants. */
+export function ScheduleForm({
+  selfId,
+  onCreated,
+  onClose,
+}: {
+  selfId: string;
+  onCreated: (event: OrgEvent) => void;
+  onClose: () => void;
+}) {
+  const [people, setPeople] = useState<OrgPerson[]>([]);
+  const [title, setTitle] = useState("");
+  const [when, setWhen] = useState(nextSlotLocal());
+  const [duration, setDuration] = useState(30);
+  const [pick, setPick] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`${SOCKET_URL}/api/org/people`, { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : { people: [] }))
+      .then((d: { people: OrgPerson[] }) => setPeople(d.people.filter((p) => p.id !== selfId)))
+      .catch(() => {});
+  }, [selfId]);
+
+  async function create() {
+    const startTs = new Date(when).getTime();
+    if (!title.trim() || !Number.isFinite(startTs)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`${SOCKET_URL}/api/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          title: title.trim(),
+          startTs,
+          durationMin: duration,
+          participantIds: [...pick],
+        }),
+      });
+      const data = (await res.json()) as { event?: OrgEvent; error?: string };
+      if (!res.ok || !data.event) throw new Error(data.error ?? "Could not schedule");
+      onCreated(data.event);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not schedule");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="schedule-form panel">
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="Meeting title"
+        maxLength={120}
+        autoFocus
+        aria-label="Meeting title"
+      />
+      <div className="row">
+        <input
+          type="datetime-local"
+          value={when}
+          onChange={(e) => setWhen(e.target.value)}
+          aria-label="Start time"
+        />
+        <select
+          value={duration}
+          onChange={(e) => setDuration(Number(e.target.value))}
+          aria-label="Duration"
+        >
+          <option value={15}>15 min</option>
+          <option value={30}>30 min</option>
+          <option value={45}>45 min</option>
+          <option value={60}>1 hour</option>
+          <option value={90}>1.5 hours</option>
+        </select>
+      </div>
+      {people.length > 0 && (
+        <div className="schedule-people">
+          {people.map((p) => (
+            <label key={p.id} className="pick-row">
+              <input
+                type="checkbox"
+                checked={pick.has(p.id)}
+                onChange={(e) => {
+                  const next = new Set(pick);
+                  if (e.target.checked) next.add(p.id);
+                  else next.delete(p.id);
+                  setPick(next);
+                }}
+              />
+              {p.name}
+            </label>
+          ))}
+        </div>
+      )}
+      {people.length === 0 && (
+        <p className="muted-note">No one else in your org yet — you can still hold the slot.</p>
+      )}
+      {error && <p className="form-error">{error}</p>}
+      <div className="row">
+        <button className="btn-primary sm" onClick={create} disabled={busy || !title.trim()}>
+          {busy ? "Scheduling…" : "Schedule"}
+        </button>
+        <button className="btn-secondary sm" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
