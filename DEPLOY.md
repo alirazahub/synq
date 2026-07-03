@@ -42,8 +42,8 @@ automatically on first boot, so no migration step is needed.
      with the Vercel URL in step 4.
    - `JWT_SECRET` is generated automatically by Render.
 4. Click **Apply** and wait for the first deploy (~2–3 min).
-5. Copy the service URL, e.g. `https://synq-server.onrender.com`, and verify
-   `https://synq-server.onrender.com/health` returns `{"status":"ok",...}`.
+5. Copy the service URL, e.g. `https://youngest-cyndie-alirazahub-3fec3e17.koyeb.app`, and verify
+   `https://youngest-cyndie-alirazahub-3fec3e17.koyeb.app/health` returns `{"status":"ok",...}`.
 
 > Render may ask for a credit card to verify new accounts (it never charges on
 > the free plan). If you'd rather not enter one, use the Koyeb alternative
@@ -69,7 +69,7 @@ signing up with GitHub SSO usually does the trick.
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
 
-5. Deploy and note your URL, e.g. `https://liveboard-<org>.koyeb.app` — use it
+5. Deploy and note your URL, e.g. `https://youngest-cyndie-alirazahub-3fec3e17.koyeb.app` — use it
    everywhere the guide says "Render URL". The free instance scales to zero
    after ~1 h idle (same cold-start behaviour as Render).
 
@@ -87,9 +87,9 @@ signing up with GitHub SSO usually does the trick.
 
      | Name                     | Value                                      |
      | ------------------------ | ------------------------------------------ |
-     | `NEXT_PUBLIC_SOCKET_URL` | `https://synq-server.onrender.com` (from step 2, **no trailing slash**) |
+     | `NEXT_PUBLIC_SOCKET_URL` | `https://youngest-cyndie-alirazahub-3fec3e17.koyeb.app` (from step 2, **no trailing slash**) |
 
-4. Click **Deploy**. You'll get a URL like `https://synq-liveboard.vercel.app`.
+4. Click **Deploy**. You'll get a URL like `https://liveboard-web.vercel.app`.
 
 ---
 
@@ -98,9 +98,9 @@ signing up with GitHub SSO usually does the trick.
 Back in Render → your service → **Environment**:
 
 - Set `CORS_ORIGINS` to your Vercel URL, e.g.
-  `https://synq-liveboard.vercel.app`
+  `https://liveboard-web.vercel.app`
   (comma-separate if you want to keep localhost too:
-  `https://synq-liveboard.vercel.app,http://localhost:3000`).
+  `https://liveboard-web.vercel.app,http://localhost:3000`).
 
 Save — Render redeploys automatically. Once it's live, open the Vercel URL,
 register an account, and everything (boards, chat, meetings, notifications)
