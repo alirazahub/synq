@@ -240,6 +240,12 @@ export const dmReactSchema = z.object({
 
 /* ── Scheduled meetings/events ── */
 
+export const reminderCreateSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  note: z.string().trim().max(280).optional().default(""),
+  remindAt: z.number().int().positive(),
+});
+
 export const eventCreateSchema = z.object({
   title: z.string().trim().min(1).max(120),
   startTs: z.number().int().positive(),

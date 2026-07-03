@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import type { OrgEvent } from "@liveboard/shared";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AlarmClock, X } from "lucide-react";
+import type { OrgEvent, Reminder } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
@@ -31,12 +32,76 @@ function startOfWeek(ts: number): number {
   return d.getTime() - day * DAY_MS;
 }
 
+function toDateInput(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Inline "remind me" composer — title + when, one row. */
+function ReminderForm(props: { onCreated: (r: Reminder) => void; onClose: () => void }) {
+  const nextHour = new Date();
+  nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(toDateInput(nextHour.getTime()));
+  const [time, setTime] = useState(
+    `${String(nextHour.getHours()).padStart(2, "0")}:${String(nextHour.getMinutes()).padStart(2, "0")}`
+  );
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const remindAt = new Date(`${date}T${time}`).getTime();
+    if (!title.trim()) return setError("What should I remind you about?");
+    if (!Number.isFinite(remindAt) || remindAt < Date.now()) return setError("Pick a time in the future");
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`${SOCKET_URL}/api/reminders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ title: title.trim(), remindAt }),
+      });
+      const data = (await res.json()) as { reminder?: Reminder; error?: string };
+      if (!res.ok || !data.reminder) throw new Error(data.error ?? "Could not save the reminder");
+      props.onCreated(data.reminder);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the reminder");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="reminder-form" onSubmit={submit}>
+      <AlarmClock size={16} />
+      <input
+        autoFocus
+        placeholder="Remind me to…"
+        value={title}
+        maxLength={120}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <input type="date" value={date} min={toDateInput(Date.now())} onChange={(e) => setDate(e.target.value)} />
+      <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+      <button className="btn-primary sm" disabled={busy}>
+        Set reminder
+      </button>
+      <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Close">
+        <X size={14} />
+      </button>
+      {error && <span className="form-error">{error}</span>}
+    </form>
+  );
+}
+
 export default function CalendarPage() {
   const { account, loading, logout } = useAuth();
   const [events, setEvents] = useState<OrgEvent[]>([]);
   const [tasks, setTasks] = useState<MyTask[]>([]);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
   const [weekStart, setWeekStart] = useState(() => startOfWeek(Date.now()));
   const [scheduling, setScheduling] = useState(false);
+  const [addingReminder, setAddingReminder] = useState(false);
 
   useEffect(() => {
     if (!account) return;
@@ -49,7 +114,19 @@ export default function CalendarPage() {
       .then((r) => (r.ok ? r.json() : { tasks: [] }))
       .then((d: { tasks: MyTask[] }) => setTasks(d.tasks.filter((t) => t.due !== null)))
       .catch(() => {});
+    fetch(`${SOCKET_URL}/api/reminders`, opts)
+      .then((r) => (r.ok ? r.json() : { reminders: [] }))
+      .then((d: { reminders: Reminder[] }) => setReminders(d.reminders))
+      .catch(() => {});
   }, [account]);
+
+  function deleteReminder(id: string) {
+    setReminders((cur) => cur.filter((r) => r.id !== id));
+    fetch(`${SOCKET_URL}/api/reminders/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    }).catch(() => {});
+  }
 
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => weekStart + i * DAY_MS),
@@ -102,8 +179,24 @@ export default function CalendarPage() {
             <span className="cal-legend">
               <span className="legend-dot meeting" /> Meetings
               <span className="legend-dot task" /> Tasks due
+              <span className="legend-dot reminder" /> Reminders
             </span>
-            <button className="btn-primary sm" onClick={() => setScheduling((v) => !v)}>
+            <button
+              className="btn-secondary sm"
+              onClick={() => {
+                setAddingReminder((v) => !v);
+                setScheduling(false);
+              }}
+            >
+              + Reminder
+            </button>
+            <button
+              className="btn-primary sm"
+              onClick={() => {
+                setScheduling((v) => !v);
+                setAddingReminder(false);
+              }}
+            >
               + Meeting
             </button>
             <NotificationBell />
@@ -119,6 +212,20 @@ export default function CalendarPage() {
               onCreated={(ev) => {
                 setEvents((cur) => [...cur, ev]);
                 setScheduling(false);
+              }}
+            />
+          </div>
+        )}
+
+        {addingReminder && (
+          <div className="cal-form-wrap">
+            <ReminderForm
+              onClose={() => setAddingReminder(false)}
+              onCreated={(r) => {
+                setReminders((cur) =>
+                  [...cur, r].sort((a, b) => a.remindAt - b.remindAt)
+                );
+                setAddingReminder(false);
               }}
             />
           </div>
@@ -144,6 +251,9 @@ export default function CalendarPage() {
               );
               const dayTasks = tasks.filter(
                 (t) => t.due !== null && t.due >= dayTs && t.due < dayTs + DAY_MS
+              );
+              const dayReminders = reminders.filter(
+                (r) => r.remindAt >= dayTs && r.remindAt < dayTs + DAY_MS
               );
               return (
                 <div key={dayTs} className={isToday ? "cal-day today" : "cal-day"}>
@@ -194,6 +304,31 @@ export default function CalendarPage() {
                       ) : (
                         <div key={e.id} className="cal-event" style={{ top, height }} title={e.title}>
                           {inner}
+                        </div>
+                      );
+                    })}
+                    {dayReminders.map((r) => {
+                      const startMin =
+                        (new Date(r.remindAt).getHours() - START_HOUR) * 60 +
+                        new Date(r.remindAt).getMinutes();
+                      const top = Math.max(0, (startMin / 60) * HOUR_PX);
+                      return (
+                        <div
+                          key={r.id}
+                          className={r.firedAt ? "cal-reminder fired" : "cal-reminder"}
+                          style={{ top }}
+                          title={`${r.title} — ${clockTime(r.remindAt)}`}
+                        >
+                          <AlarmClock size={11} />
+                          <span className="cal-reminder-title">{r.title}</span>
+                          <span className="cal-reminder-time">{clockTime(r.remindAt)}</span>
+                          <button
+                            className="cal-reminder-del"
+                            onClick={() => deleteReminder(r.id)}
+                            aria-label="Delete reminder"
+                          >
+                            <X size={11} />
+                          </button>
                         </div>
                       );
                     })}

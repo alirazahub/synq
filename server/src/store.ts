@@ -10,6 +10,7 @@ import type {
   Conversation,
   DirectMessage,
   OrgEvent,
+  Reminder,
 } from "@liveboard/shared";
 import { logger } from "./logger.js";
 
@@ -72,6 +73,17 @@ export interface BoardStore {
   deleteEvent(id: string): Promise<void>;
   /** Events the user participates in, overlapping [fromTs, toTs]. */
   listEventsForUser(userId: string, fromTs: number, toTs: number): Promise<OrgEvent[]>;
+  /** All events starting inside [fromTs, toTs] — the reminder sweep. */
+  listEventsStartingBetween(fromTs: number, toTs: number): Promise<OrgEvent[]>;
+
+  saveReminder(reminder: Reminder): Promise<void>;
+  deleteReminder(id: string): Promise<void>;
+  listRemindersForUser(userId: string): Promise<Reminder[]>;
+  /** Unfired reminders whose time has come — the reminder sweep. */
+  listDueReminders(nowTs: number): Promise<Reminder[]>;
+
+  /** Every board — used by the due-task sweep. Fine at demo scale. */
+  listAllBoards(): Promise<Board[]>;
 
   close(): Promise<void>;
 }
@@ -93,6 +105,7 @@ export class MemoryStore implements BoardStore {
   private notifications = new Map<string, AppNotification[]>();
   private events = new Map<string, OrgEvent>();
   private reads = new Map<string, Record<string, number>>();
+  private reminders = new Map<string, Reminder>();
 
   async getBoard(id: string): Promise<Board | null> {
     return this.boards.get(id) ?? null;
@@ -198,6 +211,28 @@ export class MemoryStore implements BoardStore {
       )
       .sort((a, b) => a.startTs - b.startTs);
   }
+  async listEventsStartingBetween(fromTs: number, toTs: number): Promise<OrgEvent[]> {
+    return [...this.events.values()].filter((e) => e.startTs >= fromTs && e.startTs <= toTs);
+  }
+
+  async saveReminder(reminder: Reminder): Promise<void> {
+    this.reminders.set(reminder.id, reminder);
+  }
+  async deleteReminder(id: string): Promise<void> {
+    this.reminders.delete(id);
+  }
+  async listRemindersForUser(userId: string): Promise<Reminder[]> {
+    return [...this.reminders.values()]
+      .filter((r) => r.userId === userId)
+      .sort((a, b) => a.remindAt - b.remindAt);
+  }
+  async listDueReminders(nowTs: number): Promise<Reminder[]> {
+    return [...this.reminders.values()].filter((r) => !r.firedAt && r.remindAt <= nowTs);
+  }
+
+  async listAllBoards(): Promise<Board[]> {
+    return [...this.boards.values()];
+  }
 
   async close(): Promise<void> {}
 }
@@ -264,6 +299,15 @@ export class PostgresStore implements BoardStore {
         data JSONB NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
+      CREATE TABLE IF NOT EXISTS reminders (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        data JSONB NOT NULL,
+        remind_at BIGINT NOT NULL,
+        fired_at BIGINT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders (remind_at) WHERE fired_at IS NULL;
     `);
   }
 
@@ -483,6 +527,52 @@ export class PostgresStore implements BoardStore {
       [userId, fromTs, toTs]
     );
     return rows.map((r) => r.data as OrgEvent).sort((a, b) => a.startTs - b.startTs);
+  }
+  async listEventsStartingBetween(fromTs: number, toTs: number): Promise<OrgEvent[]> {
+    const { rows } = await this.pool.query(
+      "SELECT data FROM events WHERE start_ts >= $1 AND start_ts <= $2",
+      [fromTs, toTs]
+    );
+    return rows.map((r) => r.data as OrgEvent);
+  }
+
+  async saveReminder(reminder: Reminder): Promise<void> {
+    try {
+      await this.pool.query(
+        `INSERT INTO reminders (id, user_id, data, remind_at, fired_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, now())
+         ON CONFLICT (id) DO UPDATE SET data = $3, remind_at = $4, fired_at = $5, updated_at = now()`,
+        [reminder.id, reminder.userId, reminder, reminder.remindAt, reminder.firedAt]
+      );
+    } catch (err) {
+      logger.error("postgres reminder save failed", { reminderId: reminder.id, err: String(err) });
+    }
+  }
+  async deleteReminder(id: string): Promise<void> {
+    await this.pool.query("DELETE FROM reminders WHERE id = $1", [id]);
+  }
+  async listRemindersForUser(userId: string): Promise<Reminder[]> {
+    const { rows } = await this.pool.query(
+      "SELECT data FROM reminders WHERE user_id = $1 ORDER BY remind_at ASC",
+      [userId]
+    );
+    return rows.map((r) => r.data as Reminder);
+  }
+  async listDueReminders(nowTs: number): Promise<Reminder[]> {
+    const { rows } = await this.pool.query(
+      "SELECT data FROM reminders WHERE fired_at IS NULL AND remind_at <= $1",
+      [nowTs]
+    );
+    return rows.map((r) => r.data as Reminder);
+  }
+
+  async listAllBoards(): Promise<Board[]> {
+    const { rows } = await this.pool.query("SELECT data FROM boards");
+    // Prefer the hot cache copy — it may be newer than the last debounced write.
+    return rows.map((r) => {
+      const board = r.data as Board;
+      return this.cache.get(board.id) ?? board;
+    });
   }
 
   async close(): Promise<void> {

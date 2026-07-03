@@ -2,13 +2,16 @@
 import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
 import {
+  AlarmClock,
   AtSign,
   Calendar,
+  CalendarClock,
   ClipboardList,
   Inbox,
   MessageSquare,
   MessagesSquare,
   SmilePlus,
+  Timer,
   Users,
   Video,
 } from "lucide-react";
@@ -27,6 +30,9 @@ const NEEDS_YOU: AppNotification["type"][] = [
   "chat.reply",
   "call.started",
   "event.invite",
+  "reminder",
+  "event.reminder",
+  "task.due",
 ];
 
 const TYPE_ICON: Record<AppNotification["type"], ReactNode> = {
@@ -38,6 +44,9 @@ const TYPE_ICON: Record<AppNotification["type"], ReactNode> = {
   "chat.reaction": <SmilePlus size={16} />,
   "call.started": <Video size={16} />,
   "event.invite": <Calendar size={16} />,
+  reminder: <AlarmClock size={16} />,
+  "event.reminder": <CalendarClock size={16} />,
+  "task.due": <Timer size={16} />,
 };
 
 const TYPE_ACTION: Record<AppNotification["type"], string> = {
@@ -49,6 +58,9 @@ const TYPE_ACTION: Record<AppNotification["type"], string> = {
   "chat.reaction": "View",
   "call.started": "Join",
   "event.invite": "View",
+  reminder: "View",
+  "event.reminder": "Join",
+  "task.due": "Open",
 };
 
 export default function InboxPage() {

@@ -77,7 +77,23 @@ export type NotificationType =
   | "chat.reply"
   | "chat.reaction"
   | "call.started"
-  | "event.invite";
+  | "event.invite"
+  | "reminder"
+  | "event.reminder"
+  | "task.due";
+
+/** A personal reminder — fires an in-app notification at `remindAt`. */
+export interface Reminder {
+  id: string;
+  userId: string;
+  title: string;
+  note: string;
+  /** epoch ms when the notification should fire */
+  remindAt: number;
+  /** set once the notification has been delivered */
+  firedAt: number | null;
+  createdAt: number;
+}
 
 export interface AppNotification {
   id: string;
@@ -204,6 +220,8 @@ export interface Card {
   assignees: string[];
   /** When true, only assignees and the board owner may edit/move/delete this card. */
   locked: boolean;
+  /** epoch ms when a due-soon notification was sent for this card (dedupe). */
+  dueNotifiedAt?: number | null;
 }
 
 export interface Column {

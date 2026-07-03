@@ -2,13 +2,16 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  AlarmClock,
   AtSign,
   Bell,
   Calendar,
+  CalendarClock,
   ClipboardList,
   MessageSquare,
   MessagesSquare,
   SmilePlus,
+  Timer,
   Users,
   Video,
 } from "lucide-react";
@@ -24,6 +27,9 @@ const TYPE_ICONS: Record<string, ReactNode> = {
   "chat.reaction": <SmilePlus size={15} />,
   "call.started": <Video size={15} />,
   "event.invite": <Calendar size={15} />,
+  reminder: <AlarmClock size={15} />,
+  "event.reminder": <CalendarClock size={15} />,
+  "task.due": <Timer size={15} />,
 };
 
 export function NotificationBell() {

@@ -46,6 +46,7 @@ import {
   memberSetRoleSchema,
   orgOf,
   registerSchema,
+  reminderCreateSchema,
   roleAtLeast,
   type AppNotification,
   type Board,
@@ -58,6 +59,7 @@ import {
   type Meeting,
   type NotificationType,
   type OrgEvent,
+  type Reminder,
   type ServerToClientEvents,
   type User,
 } from "@liveboard/shared";
@@ -664,6 +666,39 @@ app.delete("/api/events/:id", requireAuth, async (req: AuthedRequest, res) => {
   if (ev.createdBy !== req.auth!.sub)
     return res.status(403).json({ error: "Only the organizer can cancel a meeting" });
   await store.deleteEvent(ev.id);
+  res.json({ ok: true });
+});
+
+/* ─── REST: personal reminders (calendar) ──────────────── */
+
+app.post("/api/reminders", requireAuth, async (req: AuthedRequest, res) => {
+  const parsed = reminderCreateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid reminder payload" });
+  if (parsed.data.remindAt < Date.now() - 60_000)
+    return res.status(400).json({ error: "Pick a time in the future" });
+  const reminder: Reminder = {
+    id: newId("rm", 10),
+    userId: req.auth!.sub,
+    title: parsed.data.title,
+    note: parsed.data.note,
+    remindAt: parsed.data.remindAt,
+    firedAt: null,
+    createdAt: Date.now(),
+  };
+  await store.saveReminder(reminder);
+  res.status(201).json({ reminder });
+});
+
+app.get("/api/reminders", requireAuth, async (req: AuthedRequest, res) => {
+  const reminders = await store.listRemindersForUser(req.auth!.sub);
+  res.json({ reminders });
+});
+
+app.delete("/api/reminders/:id", requireAuth, async (req: AuthedRequest, res) => {
+  const mine = await store.listRemindersForUser(req.auth!.sub);
+  const target = mine.find((r) => r.id === req.params.id);
+  if (!target) return res.status(404).json({ error: "Reminder not found" });
+  await store.deleteReminder(target.id);
   res.json({ ok: true });
 });
 
@@ -1861,6 +1896,75 @@ io.on("connection", (socket: AppSocket) => {
   });
 });
 
+/* ─── Reminder sweep ───────────────────────────────────────
+   Every 30s: fire due personal reminders, warn participants 10 minutes
+   before a meeting starts, and nudge assignees about tasks that are due
+   within the hour (or freshly overdue). Each source is deduped: reminders
+   get a firedAt stamp, cards a dueNotifiedAt stamp, meetings an in-memory
+   set (the 10-minute window makes restart duplicates harmless). */
+
+const SWEEP_MS = 30_000;
+const EVENT_LEAD_MS = 10 * 60_000;
+const TASK_LEAD_MS = 60 * 60_000;
+const TASK_OVERDUE_GRACE_MS = 24 * 3_600_000;
+const remindedEvents = new Set<string>();
+
+function minutesLabel(deltaMs: number): string {
+  const min = Math.round(Math.abs(deltaMs) / 60_000);
+  if (min < 60) return `${Math.max(1, min)} min`;
+  return `${Math.round(min / 60)} h`;
+}
+
+async function reminderSweep(): Promise<void> {
+  const now = Date.now();
+
+  // 1 — personal reminders
+  for (const r of await store.listDueReminders(now)) {
+    r.firedAt = now;
+    await store.saveReminder(r);
+    void notify(r.userId, "reminder", `Reminder: ${r.title}`, r.note || "It's time.", "/calendar");
+  }
+
+  // 2 — meetings starting soon
+  for (const ev of await store.listEventsStartingBetween(now, now + EVENT_LEAD_MS)) {
+    if (remindedEvents.has(ev.id)) continue;
+    remindedEvents.add(ev.id);
+    const link = ev.meetingCode ? `/meet/${ev.meetingCode}` : "/calendar";
+    const body = `Starts in ${minutesLabel(ev.startTs - now)} · ${ev.durationMin} min`;
+    for (const uid of ev.participantIds)
+      void notify(uid, "event.reminder", `"${ev.title}" is starting soon`, body, link);
+  }
+  if (remindedEvents.size > 2000) remindedEvents.clear();
+
+  // 3 — assigned tasks coming due (skip cards sitting in a done-ish column)
+  for (const board of await store.listAllBoards()) {
+    const doneCardIds = new Set(
+      board.columns
+        .filter((c) => /done|shipped|resolved|complete/i.test(c.title))
+        .flatMap((c) => c.cardIds)
+    );
+    let changed = false;
+    for (const card of Object.values(board.cards)) {
+      if (!card.dueDate || card.dueNotifiedAt || !card.assignees.length) continue;
+      if (doneCardIds.has(card.id)) continue;
+      const delta = card.dueDate - now;
+      if (delta > TASK_LEAD_MS || delta < -TASK_OVERDUE_GRACE_MS) continue;
+      card.dueNotifiedAt = now;
+      changed = true;
+      const title =
+        delta >= 0 ? `"${card.title}" is due in ${minutesLabel(delta)}` : `"${card.title}" is overdue`;
+      for (const uid of card.assignees)
+        void notify(uid, "task.due", title, `On ${board.name}`, `/board/${board.id}`);
+    }
+    if (changed) await store.saveBoard(board.id, board);
+  }
+}
+
+const sweepTimer = setInterval(() => {
+  reminderSweep().catch((err) => logger.error("reminder sweep failed", { err: String(err) }));
+}, SWEEP_MS);
+sweepTimer.unref();
+
 /* ─── Lifecycle ────────────────────────────────────────── */
 
 /**
@@ -1882,6 +1986,7 @@ listenWithRetry();
 
 async function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down`);
+  clearInterval(sweepTimer);
   // Flush pending debounced saves before exit
   for (const t of saveTimers.values()) clearTimeout(t);
   for (const t of chatTimers.values()) clearTimeout(t);
