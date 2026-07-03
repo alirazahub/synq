@@ -4,12 +4,17 @@ import type { OrgEvent, OrgPerson } from "@liveboard/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
 
+function toLocalInput(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** Round now up to the next half hour, formatted for <input type="datetime-local">. */
 function nextSlotLocal(): string {
   const d = new Date(Date.now() + 30 * 60_000);
   d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return toLocalInput(d.getTime());
 }
 
 /** Create-meeting form: title, time, duration, org participants. */
@@ -17,14 +22,17 @@ export function ScheduleForm({
   selfId,
   onCreated,
   onClose,
+  defaultStart,
 }: {
   selfId: string;
   onCreated: (event: OrgEvent) => void;
   onClose: () => void;
+  /** epoch ms to prefill the start time (e.g. a clicked calendar slot) */
+  defaultStart?: number;
 }) {
   const [people, setPeople] = useState<OrgPerson[]>([]);
   const [title, setTitle] = useState("");
-  const [when, setWhen] = useState(nextSlotLocal());
+  const [when, setWhen] = useState(defaultStart ? toLocalInput(defaultStart) : nextSlotLocal());
   const [duration, setDuration] = useState(30);
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);

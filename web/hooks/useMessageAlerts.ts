@@ -8,12 +8,27 @@ import { getActiveConv, playPing } from "../lib/chat-alerts";
 
 export interface MessageToast {
   id: string;
-  convId: string;
+  /** where clicking the toast takes you */
+  link: string;
   author: string;
   text: string;
+  /** picks the toast icon */
+  kind: "chat" | "reminder" | "meeting" | "task" | "info";
 }
 
 const TOAST_TTL_MS = 6000;
+/** Reminder-ish toasts stay up longer — they're time-sensitive. */
+const ALERT_TTL_MS = 10_000;
+
+/** Notification types that should interrupt with a toast + ping. */
+const ALERT_KINDS: Partial<Record<AppNotification["type"], MessageToast["kind"]>> = {
+  reminder: "reminder",
+  "event.reminder": "meeting",
+  "task.due": "task",
+  "event.invite": "meeting",
+  "call.started": "meeting",
+  "board.invite": "info",
+};
 
 /**
  * Global chat alerts, mounted once via the SideRail so they work on every
@@ -67,7 +82,13 @@ export function useMessageAlerts(account: Account | null) {
 
       // In-app toast — skip on the messages page where the sidebar already lights up
       if (window.location.pathname !== "/messages") {
-        const toast: MessageToast = { id: m.id, convId: m.convId, author: m.authorName, text: body };
+        const toast: MessageToast = {
+          id: m.id,
+          link: `/messages?c=${m.convId}`,
+          author: m.authorName,
+          text: body,
+          kind: "chat",
+        };
         setToasts((cur) => [...cur.slice(-2), toast]);
         timers.current.set(m.id, setTimeout(() => dismissToast(m.id), TOAST_TTL_MS));
       }
@@ -93,25 +114,34 @@ export function useMessageAlerts(account: Account | null) {
       }
     };
 
-    // Thread replies and reactions never arrive through the dm:new path above
-    // (replies carry parentId, reactions aren't messages), so alert on their
-    // targeted notifications instead.
+    // Everything that isn't a plain new message alerts through its targeted
+    // notification: thread replies & reactions (they never hit dm:new), plus
+    // reminders, meeting-starting-soon warnings, due tasks, and invites.
     const onNotify = (n: AppNotification) => {
-      if (n.type !== "chat.reply" && n.type !== "chat.reaction") return;
-      const convId = new URLSearchParams(n.link.split("?")[1] ?? "").get("c");
-      if (convId && convId === getActiveConv()) return; // already watching it
+      const isChatFollowup = n.type === "chat.reply" || n.type === "chat.reaction";
+      const alertKind = ALERT_KINDS[n.type];
+      if (!isChatFollowup && !alertKind) return;
+
+      let show = true;
+      if (isChatFollowup) {
+        const convId = new URLSearchParams(n.link.split("?")[1] ?? "").get("c");
+        if (convId && convId === getActiveConv()) return; // already watching it
+        show = window.location.pathname !== "/messages";
+      }
 
       playPing();
 
-      if (window.location.pathname !== "/messages") {
+      if (show) {
         const toast: MessageToast = {
           id: n.id,
-          convId: convId ?? "",
+          link: n.link,
           author: n.title,
           text: n.body,
+          kind: alertKind ?? "chat",
         };
         setToasts((cur) => [...cur.slice(-2), toast]);
-        timers.current.set(n.id, setTimeout(() => dismissToast(n.id), TOAST_TTL_MS));
+        const ttl = alertKind && alertKind !== "info" ? ALERT_TTL_MS : TOAST_TTL_MS;
+        timers.current.set(n.id, setTimeout(() => dismissToast(n.id), ttl));
       }
 
       if (

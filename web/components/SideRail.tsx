@@ -1,10 +1,20 @@
 "use client";
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { AlarmClock, CheckSquare, Info, Video } from "lucide-react";
 import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
-import { useMessageAlerts } from "../hooks/useMessageAlerts";
+import { useMessageAlerts, type MessageToast } from "../hooks/useMessageAlerts";
 import { AccountMenu } from "./AccountMenu";
 import { IconCalendar, IconChart, IconChat, IconHome, IconInbox, IconVideo } from "./icons";
+
+const TOAST_ICONS: Record<MessageToast["kind"], ReactNode> = {
+  chat: <IconChat />,
+  reminder: <AlarmClock size={15} />,
+  meeting: <Video size={15} />,
+  task: <CheckSquare size={15} />,
+  info: <Info size={15} />,
+};
 
 export type RailPage =
   | "home"
@@ -68,9 +78,9 @@ export function SideRail({
       {toasts.length > 0 && (
         <div className="msg-toast-stack" role="status" aria-live="polite">
           {toasts.map((t) => (
-            <div key={t.id} className="msg-toast">
-              <Link href={`/messages?c=${t.convId}`} className="msg-toast-body">
-                <span className="msg-toast-title"><IconChat /> {t.author}</span>
+            <div key={t.id} className={`msg-toast toast-${t.kind}`}>
+              <Link href={t.link} className="msg-toast-body" onClick={() => dismissToast(t.id)}>
+                <span className="msg-toast-title">{TOAST_ICONS[t.kind]} {t.author}</span>
                 <span className="msg-toast-text">{t.text.slice(0, 110)}</span>
               </Link>
               <button

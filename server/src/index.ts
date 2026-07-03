@@ -711,9 +711,18 @@ app.post("/api/boards/:id/cards", requireAuth, async (req: AuthedRequest, res) =
   if (!member || !roleAtLeast(member.role, "editor"))
     return res.status(403).json({ error: "You need editor access on that board" });
 
-  const body = (req.body ?? {}) as { title?: unknown; columnId?: unknown; assignSelf?: unknown };
+  const body = (req.body ?? {}) as {
+    title?: unknown;
+    columnId?: unknown;
+    assignSelf?: unknown;
+    dueDate?: unknown;
+  };
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 140) : "";
   if (!title) return res.status(400).json({ error: "Task title is required" });
+  const dueDate =
+    typeof body.dueDate === "number" && Number.isFinite(body.dueDate) && body.dueDate > 0
+      ? body.dueDate
+      : null;
   const columnId =
     typeof body.columnId === "string" && board.columns.some((c) => c.id === body.columnId)
       ? body.columnId
@@ -733,6 +742,10 @@ app.post("/api/boards/:id/cards", requireAuth, async (req: AuthedRequest, res) =
     const col = board.columns.find((c) => c.id === columnId)!;
     cardId = col.cardIds[col.cardIds.length - 1]!;
     if (body.assignSelf === true) ops.assignCard(board, actor, cardId, req.auth!.sub);
+    if (dueDate) {
+      board.cards[cardId]!.dueDate = dueDate;
+      board.cards[cardId]!.updatedAt = Date.now();
+    }
   } catch (err) {
     if (err instanceof ops.OpError) return res.status(400).json({ error: err.message });
     throw err;

@@ -866,7 +866,15 @@ textarea { resize: vertical; }
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: var(--shadow); padding: 12px 10px 12px 14px;
   animation: toast-in 0.18s ease-out;
+  border-left: 3px solid var(--live);
 }
+.msg-toast.toast-reminder { border-left-color: var(--rose); }
+.msg-toast.toast-reminder .msg-toast-title svg { color: var(--rose); }
+.msg-toast.toast-meeting { border-left-color: var(--emerald); }
+.msg-toast.toast-meeting .msg-toast-title svg { color: var(--emerald); }
+.msg-toast.toast-task { border-left-color: var(--amber); }
+.msg-toast.toast-task .msg-toast-title svg { color: var(--amber); }
+.msg-toast.toast-info { border-left-color: var(--slate); }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
@@ -1138,17 +1146,27 @@ textarea { resize: vertical; }
   background: color-mix(in oklab, var(--amber) 18%, transparent);
   border: 1px solid color-mix(in oklab, var(--amber) 45%, transparent);
   color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer; text-align: left; max-width: 100%;
 }
+.cal-due-chip:hover { border-color: var(--amber); }
 .cal-hour { font-size: 10.5px; color: var(--text-dim); text-align: right; padding: 2px 6px 0 0; }
 .cal-slots { position: relative; }
 .cal-slot { position: absolute; left: 0; right: 0; border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent); }
+.cal-slot.clickable { height: 52px; cursor: pointer; }
+.cal-slot.clickable:hover { background: color-mix(in srgb, var(--live) 6%, transparent); }
+.cal-slot.clickable:hover::after {
+  content: "+"; position: absolute; top: 4px; right: 6px;
+  color: var(--live); font-size: 13px; font-weight: 700; line-height: 1;
+}
 .cal-event {
   position: absolute; left: 3px; right: 3px; border-radius: 8px; padding: 4px 8px;
   display: flex; flex-direction: column; gap: 1px; overflow: hidden; text-decoration: none;
   background: color-mix(in oklab, var(--live) 22%, var(--surface));
   border: 1px solid color-mix(in oklab, var(--live) 55%, transparent);
   color: var(--text); font-size: 11.5px; line-height: 1.25;
+  cursor: pointer; text-align: left; z-index: 1;
 }
+.cal-event:hover { border-color: var(--live); }
 .cal-event strong { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-event span { color: var(--text-dim); }
 
@@ -1160,27 +1178,38 @@ textarea { resize: vertical; }
   background: color-mix(in oklab, var(--rose) 20%, var(--surface));
   border: 1px solid color-mix(in oklab, var(--rose) 55%, transparent);
   color: var(--text); font-size: 11px; line-height: 1.2;
+  cursor: pointer; text-align: left;
 }
+.cal-reminder:hover { border-color: var(--rose); }
 .cal-reminder svg { flex: none; color: var(--rose); }
 .cal-reminder.fired { opacity: 0.55; }
 .cal-reminder-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .cal-reminder-time { color: var(--text-dim); flex: none; font-size: 10.5px; }
-.cal-reminder-del {
-  flex: none; display: none; place-items: center; width: 16px; height: 16px;
-  border: none; border-radius: 50%; background: none; color: var(--text-dim); padding: 0;
-}
-.cal-reminder:hover .cal-reminder-del { display: grid; }
-.cal-reminder-del:hover { color: var(--danger); background: var(--surface-2); }
 
-.reminder-form {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 12px 14px; margin-bottom: 12px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+/* ── Calendar modals: create chooser, forms, details ── */
+.cal-modal { width: min(460px, 100%); }
+.cal-modal .schedule-form { border: none; padding: 0; background: none; }
+.cal-modal-form { display: flex; flex-direction: column; gap: 10px; }
+.cal-modal-form .row { display: flex; gap: 8px; }
+.cal-modal-form .row input { flex: 1; }
+.chooser-grid { display: flex; flex-direction: column; gap: 8px; }
+.chooser-btn {
+  display: grid; grid-template-columns: 24px 1fr; grid-template-rows: auto auto;
+  column-gap: 10px; row-gap: 1px; align-items: center; text-align: left;
+  padding: 12px 14px; border-radius: 10px; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
 }
-.reminder-form > svg { color: var(--rose); flex: none; }
-.reminder-form input { font-size: 13px; }
-.reminder-form input:first-of-type { flex: 1; min-width: 160px; }
-.reminder-form .form-error { margin: 0; width: 100%; }
+.chooser-btn:hover { border-color: var(--live); }
+.chooser-btn svg { grid-row: span 2; color: var(--live); }
+.chooser-btn strong { font-size: 13.5px; }
+.chooser-btn span { font-size: 12px; color: var(--text-dim); }
+.cal-details { display: flex; flex-direction: column; gap: 10px; }
+.detail-row { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; }
+.detail-icon { color: var(--text-dim); display: inline-flex; align-self: center; }
+.detail-text { min-width: 0; }
+.cal-details-actions { display: flex; gap: 8px; margin-top: 8px; }
+.overdue-tag { color: var(--danger); font-weight: 700; font-size: 12px; }
+.btn-secondary.danger:hover { border-color: var(--danger); color: var(--danger); }
 .cal-event:hover { border-color: var(--focus-ring); }
 
 /* ═══════════ Overview ═══════════ */
