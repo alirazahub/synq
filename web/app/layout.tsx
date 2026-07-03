@@ -17,8 +17,11 @@ try {
 `;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  // suppressHydrationWarning: the pre-paint theme script above legitimately
+  // adds data-theme to <html> before React hydrates. The suppression only
+  // applies to this element's attributes, not the whole tree.
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
