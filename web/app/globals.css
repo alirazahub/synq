@@ -94,8 +94,10 @@ textarea { resize: vertical; }
 .wordmark {
   font-weight: 700; letter-spacing: -0.02em; font-size: 17px;
   color: var(--text); text-decoration: none;
+  display: inline-flex; align-items: center; gap: 8px;
 }
 .wordmark .dot { color: var(--live); }
+.wordmark svg { flex: none; }
 .crumb-sep { color: var(--text-dim); }
 .board-name {
   background: none; border: none; font-weight: 600; font-size: 15px;
@@ -833,10 +835,12 @@ textarea { resize: vertical; }
   background: var(--surface); position: sticky; top: 0; height: 100vh;
 }
 .rail-logo {
-  width: 34px; height: 34px; border-radius: 10px; background: var(--text);
+  width: 34px; height: 34px; border-radius: 10px;
   display: grid; place-items: center; margin-bottom: 14px; text-decoration: none;
+  transition: transform 0.15s ease;
 }
-.rail-logo-dot { width: 12px; height: 12px; border-radius: 4px; background: var(--bg); }
+.rail-logo:hover { transform: scale(1.08); }
+.rail-logo svg { border-radius: 8px; }
 .rail-items { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .rail-item {
   position: relative; width: 40px; height: 40px; border-radius: 10px;

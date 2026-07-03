@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "../../components/Logo";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { login, register } from "../../lib/auth";
@@ -59,7 +60,7 @@ function LoginForm() {
     <div className="home">
       <header className="topbar">
         <Link href="/" className="wordmark">
-          live<span className="dot">•</span>board
+          <Wordmark />
         </Link>
         <ThemeToggle />
       </header>

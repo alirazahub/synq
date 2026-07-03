@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "../../../components/Logo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import type { Meeting } from "@liveboard/shared";
@@ -111,14 +112,14 @@ export default function MeetRoomPage() {
       <div className="home">
         <header className="topbar">
           <Link href="/" className="wordmark">
-            live<span className="dot">•</span>board
+            <Wordmark />
           </Link>
           <ThemeToggle />
         </header>
         <main className="auth-main">
           <div className="panel auth-panel">
             <h2>Sign in to join this meeting</h2>
-            <p className="muted-note">You need a LiveBoard account to join.</p>
+            <p className="muted-note">You need a Synq account to join.</p>
             <Link
               className="btn-primary"
               style={{ textAlign: "center", marginTop: 16 }}

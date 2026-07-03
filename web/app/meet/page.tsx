@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "../../components/Logo";
 import { useEffect, useMemo, useState } from "react";
 import type { OrgEvent } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
@@ -69,7 +70,7 @@ export default function MeetHubPage() {
       <div className="home">
         <header className="topbar">
           <Link href="/" className="wordmark">
-            live<span className="dot">•</span>board
+            <Wordmark />
           </Link>
           <ThemeToggle />
         </header>

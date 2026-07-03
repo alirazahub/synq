@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "./Logo";
 import type { Account } from "@liveboard/shared";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
@@ -25,7 +26,7 @@ export function AppHeader({
     <header className="topbar app-header">
       <div className="topbar-left">
         <Link href="/" className="wordmark">
-          live<span className="dot">•</span>board
+          <Wordmark />
         </Link>
         {account && (
           <nav className="main-nav" aria-label="Primary">

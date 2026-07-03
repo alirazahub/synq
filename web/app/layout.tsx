@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LiveBoard — real-time collaborative kanban",
+  title: "Synq — your team, in sync",
   description:
-    "Multiplayer kanban with live cursors, presence, undo/redo and activity feed. Socket.io + Redis + Postgres.",
+    "Boards, chat, meetings and a calendar in one real-time workspace. Live cursors, presence, undo/redo — Socket.io + Redis + Postgres.",
 };
 
 // Applies the saved theme before first paint to avoid a flash of wrong theme.

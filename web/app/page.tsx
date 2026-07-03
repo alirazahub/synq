@@ -631,7 +631,7 @@ function Landing() {
           Your team's work, chat and calls — <span className="accent">in one place</span>
         </h1>
         <p className="hero-sub">
-          LiveBoard combines real-time kanban boards, organization-wide messaging and built-in
+          Synq combines real-time kanban boards, organization-wide messaging and built-in
           video calls. Everything syncs instantly across every connected teammate.
         </p>
         <div className="hero-ctas">

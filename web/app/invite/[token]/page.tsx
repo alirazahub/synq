@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "../../../components/Logo";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { SOCKET_URL } from "../../../lib/socket";
@@ -54,7 +55,7 @@ export default function InvitePage() {
     <div className="home">
       <header className="topbar">
         <Link href="/" className="wordmark">
-          live<span className="dot">•</span>board
+          <Wordmark />
         </Link>
         <ThemeToggle />
       </header>

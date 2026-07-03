@@ -6,6 +6,7 @@ import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
 import { useMessageAlerts, type MessageToast } from "../hooks/useMessageAlerts";
 import { AccountMenu } from "./AccountMenu";
+import { LogoMark } from "./Logo";
 import { IconCalendar, IconChart, IconChat, IconHome, IconInbox, IconVideo } from "./icons";
 
 const TOAST_ICONS: Record<MessageToast["kind"], ReactNode> = {
@@ -44,8 +45,8 @@ export function SideRail({
 
   return (
     <nav className="rail" aria-label="Primary">
-      <Link href="/" className="rail-logo" title="LiveBoard">
-        <span className="rail-logo-dot" />
+      <Link href="/" className="rail-logo" title="Synq">
+        <LogoMark size={28} />
       </Link>
       <div className="rail-items">
         <Link href="/" className={railCls(active === "home")} title="Home">

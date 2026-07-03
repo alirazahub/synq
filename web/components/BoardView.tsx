@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "./Logo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card, CardPriority } from "@liveboard/shared";
 import { useBoard } from "../hooks/useBoard";
@@ -235,7 +236,7 @@ export function BoardView({ boardId }: { boardId: string }) {
       <div className="home">
         <header className="topbar">
           <Link href="/" className="wordmark">
-            live<span className="dot">•</span>board
+            <Wordmark />
           </Link>
           <ThemeToggle />
         </header>
@@ -275,7 +276,7 @@ export function BoardView({ boardId }: { boardId: string }) {
       <header className="topbar">
         <div className="topbar-left">
           <Link href="/" className="wordmark" title="All boards">
-            live<span className="dot">•</span>board
+            <Wordmark />
           </Link>
           <span className="crumb-sep">/</span>
           {editingName && canEdit ? (

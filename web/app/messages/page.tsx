@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Wordmark } from "../../components/Logo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Conversation, DirectMessage, OrgPerson } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
@@ -977,7 +978,7 @@ export default function MessagesPage() {
       <div className="home">
         <header className="topbar">
           <Link href="/" className="wordmark">
-            live<span className="dot">•</span>board
+            <Wordmark />
           </Link>
           <ThemeToggle />
         </header>
