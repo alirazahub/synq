@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Wordmark } from "./Logo";
+import { Sk } from "./Skeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card, CardPriority } from "@liveboard/shared";
 import { useBoard } from "../hooks/useBoard";
@@ -430,9 +431,18 @@ export function BoardView({ boardId }: { boardId: string }) {
 
       <main className="board-wrap">
         {!board ? (
-          <div className="board-loading">
-            <div className="spinner" />
-            <p>Connecting to board…</p>
+          <div className="sk-board" aria-busy="true" aria-label="Connecting to board">
+            {Array.from({ length: 4 }, (_, col) => (
+              <div className="sk-col" key={col}>
+                <Sk w={110} h={12} style={{ marginBottom: 4 }} />
+                {Array.from({ length: 3 - (col % 2) }, (_, i) => (
+                  <div className="sk-card" key={i}>
+                    <Sk w="80%" h={13} />
+                    <Sk w="55%" h={10} />
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
         ) : view === "list" ? (
           <BoardListView board={board} matches={matches} filtering={filtering} onOpenCard={setOpenCardId} />

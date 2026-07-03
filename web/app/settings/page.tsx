@@ -21,6 +21,7 @@ import { SideRail } from "../../components/SideRail";
 import { NotificationBell } from "../../components/NotificationBell";
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { Avatar } from "../../components/Avatar";
+import { AppSkeleton } from "../../components/Skeleton";
 
 const STATUS_OPTIONS: { value: UserStatus; label: string; icon: React.ReactNode }[] = [
   { value: "active", label: "Active", icon: <CircleDot size={14} /> },
@@ -37,15 +38,7 @@ export default function SettingsPage() {
     return null;
   }
   if (loading || !account) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="cards" />;
   }
 
   return (
