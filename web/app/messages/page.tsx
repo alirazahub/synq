@@ -27,6 +27,7 @@ import {
   Paperclip,
   Pencil,
   Quote,
+  Search,
   Send,
   Smile,
   SmilePlus,
@@ -171,6 +172,7 @@ export default function MessagesPage() {
   const [taskBoards, setTaskBoards] = useState<BoardPick[]>([]);
   const [taskBoard, setTaskBoard] = useState("");
   const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
+  const [inviteQuery, setInviteQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [reactFor, setReactFor] = useState<string | null>(null);
@@ -611,6 +613,7 @@ export default function MessagesPage() {
       if (!parentId && (text.toLowerCase() === "/meet" || text.toLowerCase().startsWith("/meet "))) {
         const title = text.slice(5).trim();
         setDraft("");
+        setInviteQuery("");
         setMeetDraft({
           title,
           mode: "instant",
@@ -1706,8 +1709,26 @@ export default function MessagesPage() {
                       <span className="meet-composer-label">
                         <Users size={13} /> Invite
                       </span>
+                      {active.memberIds.filter((id) => id !== account?.id).length > 6 && (
+                        <div className="people-search meet-invite-search">
+                          <Search size={12} />
+                          <input
+                            value={inviteQuery}
+                            onChange={(e) => setInviteQuery(e.target.value)}
+                            placeholder="Search people…"
+                            aria-label="Search people to invite"
+                          />
+                        </div>
+                      )}
                       {active.memberIds
                         .filter((id) => id !== account?.id)
+                        .filter((id) => {
+                          const q = inviteQuery.trim().toLowerCase();
+                          if (!q) return true;
+                          // Keep already-picked people visible while filtering
+                          if (meetDraft.invitees.has(id)) return true;
+                          return (active.memberNames[id] ?? "").toLowerCase().includes(q);
+                        })
                         .map((id) => {
                           const on = meetDraft.invitees.has(id);
                           return (
@@ -1818,13 +1839,16 @@ export default function MessagesPage() {
                       <Smile size={14} />
                     </button>
                     <button
-                      onClick={() => setMeetDraft({
-                        title: "",
-                        mode: "instant",
-                        when: nextSlotLocal(),
-                        duration: 30,
-                        invitees: new Set(active.memberIds.filter((id) => id !== account?.id)),
-                      })}
+                      onClick={() => {
+                        setInviteQuery("");
+                        setMeetDraft({
+                          title: "",
+                          mode: "instant",
+                          when: nextSlotLocal(),
+                          duration: 30,
+                          invitees: new Set(active.memberIds.filter((id) => id !== account?.id)),
+                        });
+                      }}
                       title="Start or schedule a meeting (/meet)"
                       aria-label="Start or schedule a meeting"
                     >

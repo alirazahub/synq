@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Search, X } from "lucide-react";
 import type { OrgEvent, OrgPerson } from "@liveboard/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
@@ -35,8 +36,22 @@ export function ScheduleForm({
   const [when, setWhen] = useState(defaultStart ? toLocalInput(defaultStart) : nextSlotLocal());
   const [duration, setDuration] = useState(30);
   const [pick, setPick] = useState<Set<string>>(new Set());
+  const [personQuery, setPersonQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const visiblePeople = useMemo(() => {
+    const q = personQuery.trim().toLowerCase();
+    const matched = q
+      ? people.filter(
+          (p) => p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q)
+        )
+      : people;
+    // Selected people float to the top so they never vanish behind the filter.
+    return [...matched].sort((a, b) => Number(pick.has(b.id)) - Number(pick.has(a.id)));
+  }, [people, personQuery, pick]);
+
+  const selected = people.filter((p) => pick.has(p.id));
 
   useEffect(() => {
     fetch(`${SOCKET_URL}/api/org/people`, { headers: authHeaders() })
@@ -100,22 +115,55 @@ export function ScheduleForm({
         </select>
       </div>
       {people.length > 0 && (
-        <div className="schedule-people">
-          {people.map((p) => (
-            <label key={p.id} className="pick-row">
-              <input
-                type="checkbox"
-                checked={pick.has(p.id)}
-                onChange={(e) => {
-                  const next = new Set(pick);
-                  if (e.target.checked) next.add(p.id);
-                  else next.delete(p.id);
-                  setPick(next);
-                }}
-              />
-              {p.name}
-            </label>
-          ))}
+        <div className="schedule-invitees">
+          {selected.length > 0 && (
+            <div className="invitee-tags">
+              {selected.map((p) => (
+                <button
+                  key={p.id}
+                  className="invitee-tag"
+                  onClick={() => {
+                    const next = new Set(pick);
+                    next.delete(p.id);
+                    setPick(next);
+                  }}
+                  title={`Remove ${p.name}`}
+                >
+                  {p.name} <X size={11} />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="people-search">
+            <Search size={13} />
+            <input
+              value={personQuery}
+              onChange={(e) => setPersonQuery(e.target.value)}
+              placeholder="Search people to invite…"
+              aria-label="Search people"
+            />
+          </div>
+          <div className="schedule-people">
+            {visiblePeople.map((p) => (
+              <label key={p.id} className="pick-row">
+                <input
+                  type="checkbox"
+                  checked={pick.has(p.id)}
+                  onChange={(e) => {
+                    const next = new Set(pick);
+                    if (e.target.checked) next.add(p.id);
+                    else next.delete(p.id);
+                    setPick(next);
+                  }}
+                />
+                <span className="pick-name">{p.name}</span>
+                <span className="pick-email">{p.email}</span>
+              </label>
+            ))}
+            {visiblePeople.length === 0 && (
+              <p className="muted-note">No one matches “{personQuery}”.</p>
+            )}
+          </div>
         </div>
       )}
       {people.length === 0 && (

@@ -253,14 +253,6 @@ textarea { resize: vertical; }
 .card:hover .del { opacity: 1; }
 .card .del:hover { color: var(--danger); }
 
-.add { display: flex; gap: 6px; margin-top: auto; }
-.add input { flex: 1; }
-.add button {
-  background: var(--surface-2); border: 1px solid var(--line);
-  color: var(--text); border-radius: 8px; padding: 0 12px;
-}
-.add button:hover { border-color: var(--live); color: var(--live); }
-
 .add-column {
   flex: none; width: 220px; min-height: 80px;
   background: none; border: 1px dashed var(--line); border-radius: var(--radius);
@@ -1118,7 +1110,33 @@ textarea { resize: vertical; }
 .schedule-more:hover { color: var(--text); }
 .schedule-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .schedule-people { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto; }
-.pick-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.pick-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 3px 4px; border-radius: 6px; }
+.pick-row:hover { background: var(--surface-2); }
+.pick-name { flex: none; }
+.pick-email { font-size: 11.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Searchable invitee picker (schedule form + meet composer) */
+.schedule-invitees { display: flex; flex-direction: column; gap: 8px; }
+.people-search {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px;
+}
+.people-search svg { color: var(--text-dim); flex: none; }
+.people-search input { flex: 1; border: none; background: none; padding: 7px 0; font-size: 12.5px; }
+.people-search input:focus { outline: none; }
+.invitee-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.invitee-tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px; cursor: pointer; font-size: 12px;
+  background: color-mix(in srgb, var(--live) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--live) 45%, transparent);
+  color: var(--text);
+}
+.invitee-tag:hover { border-color: var(--danger); }
+.invitee-tag svg { color: var(--text-dim); }
+.invitee-tag:hover svg { color: var(--danger); }
+.meet-invite-search { flex: 1 1 100%; min-width: 180px; max-width: 260px; }
+.meet-invite-search input { padding: 5px 0; font-size: 12px; }
 @media (max-width: 900px) { .today.with-schedule { grid-template-columns: 1fr; } .schedule { position: static; } }
 
 /* ═══════════ Calendar week view ═══════════ */
@@ -1212,6 +1230,8 @@ textarea { resize: vertical; }
 .detail-icon { color: var(--text-dim); display: inline-flex; align-self: center; }
 .detail-text { min-width: 0; }
 .cal-details-actions { display: flex; gap: 8px; margin-top: 8px; }
+.stage-label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-dim); }
+.stage-label select { color: var(--text); }
 .overdue-tag { color: var(--danger); font-weight: 700; font-size: 12px; }
 .btn-secondary.danger:hover { border-color: var(--danger); color: var(--danger); }
 .cal-event:hover { border-color: var(--focus-ring); }

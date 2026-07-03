@@ -44,6 +44,7 @@ export function BoardView({ boardId }: { boardId: string }) {
   const [panel, setPanel] = useState<Panel>("none");
   const [view, setView] = useState<ViewMode>("board");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [addingCard, setAddingCard] = useState(false);
   const [copied, setCopied] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -181,6 +182,7 @@ export function BoardView({ boardId }: { boardId: string }) {
         ? [
             { id: "undo", label: "Undo last change", hint: "Ctrl+Z", run: api.undo },
             { id: "redo", label: "Redo", hint: "Ctrl+Shift+Z", run: api.redo },
+            { id: "add-card", label: "Add a card…", run: () => setAddingCard(true) },
             { id: "add-col", label: "Add a column", run: () => api.createColumn("New column") },
           ]
         : []),
@@ -310,6 +312,11 @@ export function BoardView({ boardId }: { boardId: string }) {
         </div>
 
         <div className="topbar-right">
+          {canEdit && (
+            <button className="btn-primary sm" onClick={() => setAddingCard(true)}>
+              + Add card
+            </button>
+          )}
           {canEdit && (
             <div className="undo-group">
               <button className="icon-btn" disabled={!api.canUndo} onClick={api.undo} title="Undo (Ctrl+Z)">
@@ -449,7 +456,6 @@ export function BoardView({ boardId }: { boardId: string }) {
                 onMoveCard={api.moveCard}
                 onOpenCard={setOpenCardId}
                 onDeleteCard={api.deleteCard}
-                onCreateCard={(title) => api.createCard(col.id, title)}
                 onRenameColumn={(title) => api.renameColumn(col.id, title)}
                 onDeleteColumn={() => api.deleteColumn(col.id)}
                 onMoveColumn={(idx) => api.moveColumn(col.id, idx)}
@@ -528,7 +534,78 @@ export function BoardView({ boardId }: { boardId: string }) {
         />
       )}
 
+      {addingCard && board && (
+        <AddCardModal
+          columns={board.columns.map((c) => ({ id: c.id, title: c.title }))}
+          onClose={() => setAddingCard(false)}
+          onCreate={(columnId, title) => {
+            api.createCard(columnId, title);
+            setAddingCard(false);
+          }}
+        />
+      )}
+
       {error && <Toast message={error.message} onDismiss={api.dismissError} />}
+    </div>
+  );
+}
+
+/** One place to add cards: asks for a title and which stage it starts in. */
+function AddCardModal({
+  columns,
+  onClose,
+  onCreate,
+}: {
+  columns: { id: string; title: string }[];
+  onClose: () => void;
+  onCreate: (columnId: string, title: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [columnId, setColumnId] = useState(columns[0]?.id ?? "");
+
+  const submit = () => {
+    if (title.trim() && columnId) onCreate(columnId, title.trim());
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal cal-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <span className="modal-title">Add a card</span>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div className="cal-modal-form">
+          <input
+            autoFocus
+            placeholder="What needs doing?"
+            value={title}
+            maxLength={140}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+            aria-label="Card title"
+          />
+          <label className="stage-label">
+            Stage
+            <select value={columnId} onChange={(e) => setColumnId(e.target.value)} aria-label="Stage">
+              {columns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <button className="btn-primary sm" onClick={submit} disabled={!title.trim() || !columnId}>
+              Add card
+            </button>
+            <button className="btn-secondary sm" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

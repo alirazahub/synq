@@ -22,7 +22,6 @@ export function Column({
   onMoveCard,
   onOpenCard,
   onDeleteCard,
-  onCreateCard,
   onRenameColumn,
   onDeleteColumn,
   onMoveColumn,
@@ -43,7 +42,6 @@ export function Column({
   onMoveCard: (cardId: string, from: string, to: string, index: number) => void;
   onOpenCard: (cardId: string) => void;
   onDeleteCard: (cardId: string) => void;
-  onCreateCard: (title: string) => void;
   onRenameColumn: (title: string) => void;
   onDeleteColumn: () => void;
   onMoveColumn: (index: number) => void;
@@ -226,30 +224,6 @@ export function Column({
         {dropIndex === column.cardIds.length && <div className="drop-line" />}
       </div>
 
-      {canEdit && <AddCard onAdd={onCreateCard} />}
     </section>
-  );
-}
-
-function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
-  const [value, setValue] = useState("");
-  const submit = () => {
-    if (value.trim()) {
-      onAdd(value.trim());
-      setValue("");
-    }
-  };
-  return (
-    <div className="add">
-      <input
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && submit()}
-        placeholder="Add a card"
-        maxLength={140}
-        aria-label="New card title"
-      />
-      <button onClick={submit}>Add</button>
-    </div>
   );
 }
