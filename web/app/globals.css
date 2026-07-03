@@ -39,6 +39,30 @@
 
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
+
+/* ── Scrollbars: slim, quiet, invisible until needed ── */
+* {
+  scrollbar-width: thin;                       /* Firefox */
+  scrollbar-color: var(--line) transparent;
+}
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--text-dim);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner { background: transparent; }
+/* The meeting stage is always dark, whatever the app theme */
+.gm-root * { scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
+.gm-root *::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); background-clip: padding-box; }
+.gm-root *::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.4); background-clip: padding-box; }
 body {
   background: var(--bg);
   color: var(--text);
