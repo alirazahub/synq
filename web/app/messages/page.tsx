@@ -5,13 +5,37 @@ import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { getAppSocket } from "../../lib/app-socket";
 import { useAuth } from "../../hooks/useAuth";
-import { useCall } from "../../hooks/useCall";
-import { CallPanel } from "../../components/CallPanel";
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { SideRail } from "../../components/SideRail";
 import { clockTime, colorForId, initials } from "../../lib/format";
 import { renderMessage } from "../../lib/message-format";
 import { notifyUnreadRefresh, setActiveConv } from "../../lib/chat-alerts";
+import {
+  AtSign,
+  Bold,
+  Braces,
+  Calendar,
+  CheckSquare,
+  Code,
+  Info,
+  Inbox,
+  Italic,
+  MessageSquare,
+  MessagesSquare,
+  Paperclip,
+  Pencil,
+  Quote,
+  Send,
+  Smile,
+  SmilePlus,
+  SquarePen,
+  Star,
+  Strikethrough,
+  Trash2,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
 
 const EMOJIS = [
   "😀", "😂", "😊", "😍", "🤔", "😎", "😢", "😅", "🙌", "👏", "👍", "👎",
@@ -43,6 +67,25 @@ interface SearchHit {
 
 interface PersonWithPresence extends OrgPerson {
   online?: boolean;
+  /** currently in a meeting/call */
+  busy?: boolean;
+}
+
+interface MeetDraft {
+  title: string;
+  mode: "instant" | "scheduled";
+  /** datetime-local value for scheduled meetings */
+  when: string;
+  duration: number;
+  invitees: Set<string>;
+}
+
+/** Next half-hour slot, formatted for <input type="datetime-local">. */
+function nextSlotLocal(): string {
+  const d = new Date(Date.now() + 30 * 60_000);
+  d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 type SideView = "conv" | "unread" | "threads" | "mentions";
@@ -125,6 +168,7 @@ export default function MessagesPage() {
   const [taskDraft, setTaskDraft] = useState<string | null>(null);
   const [taskBoards, setTaskBoards] = useState<BoardPick[]>([]);
   const [taskBoard, setTaskBoard] = useState("");
+  const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [reactFor, setReactFor] = useState<string | null>(null);
@@ -135,8 +179,6 @@ export default function MessagesPage() {
   const typerTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const active = convs.find((c) => c.id === activeId) ?? null;
-  const call = useCall(activeId);
-  const activeCallCount = activeId ? (call.counts[activeId] ?? 0) : 0;
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   /* Starred conversations persist locally, like Slack's Starred section. */
@@ -299,21 +341,10 @@ export default function MessagesPage() {
         const wanted = params.get("c");
         if (wanted && d.conversations.some((c) => c.id === wanted)) {
           setActiveId(wanted);
-          if (params.get("call") === "1") wantCallRef.current = wanted;
         }
       })
       .catch(() => {});
   }, [account]);
-
-  /* Deep link ?call=1 — join the meeting as soon as the conversation is open. */
-  const wantCallRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (activeId && wantCallRef.current === activeId && !call.inCall) {
-      wantCallRef.current = null;
-      call.join();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, call.inCall]);
 
   /* Live events */
   useEffect(() => {
@@ -342,7 +373,7 @@ export default function MessagesPage() {
                 ? {
                     ...c,
                     lastTs: m.ts,
-                    lastPreview: `${m.authorName}: ${(m.text || "📎 file").slice(0, 80)}`,
+                    lastPreview: `${m.authorName}: ${(m.text || "Attachment").slice(0, 80)}`,
                   }
                 : c
             )
@@ -373,8 +404,12 @@ export default function MessagesPage() {
         });
       }, 3200);
     };
-    const onPresence = (p: { userId: string; online: boolean }) => {
-      setPeople((cur) => cur.map((x) => (x.id === p.userId ? { ...x, online: p.online } : x)));
+    const onPresence = (p: { userId: string; online: boolean; busy?: boolean }) => {
+      setPeople((cur) =>
+        cur.map((x) =>
+          x.id === p.userId ? { ...x, online: p.online, busy: p.busy ?? x.busy ?? false } : x
+        )
+      );
     };
 
     socket.on("dm:new", onDm);
@@ -569,35 +604,20 @@ export default function MessagesPage() {
         return;
       }
 
-      if (!parentId && text.toLowerCase().startsWith("/meet ")) {
-        const title = text.slice(6).trim();
-        if (!title) return;
+      // `/meet [Title]` opens the meeting composer: instant or scheduled,
+      // duration, and who to invite — nothing is sent until it's confirmed.
+      if (!parentId && (text.toLowerCase() === "/meet" || text.toLowerCase().startsWith("/meet "))) {
+        const title = text.slice(5).trim();
         setDraft("");
-        const startTs = Date.now() + 15 * 60_000;
-        fetch(`${SOCKET_URL}/api/events`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({
-            title,
-            startTs,
-            durationMin: 30,
-            participantIds: active?.memberIds ?? [],
-            conversationId: activeId,
-          }),
-        })
-          .then(async (r) => {
-            const d = (await r.json()) as { event?: { startTs: number }; error?: string };
-            if (!r.ok || !d.event) throw new Error(d.error ?? "Could not schedule");
-            const when = new Date(d.event.startTs).toLocaleTimeString(undefined, {
-              hour: "numeric",
-              minute: "2-digit",
-            });
-            getAppSocket()?.emit("dm:send", {
-              convId: activeId,
-              text: `📅 ${title} — ${when} · 30 min · join from the call button here or /calendar`,
-            });
-          })
-          .catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not schedule"));
+        setMeetDraft({
+          title,
+          mode: "instant",
+          when: nextSlotLocal(),
+          duration: 30,
+          invitees: new Set(
+            (active?.memberIds ?? []).filter((id) => id !== account?.id)
+          ),
+        });
         return;
       }
 
@@ -606,8 +626,67 @@ export default function MessagesPage() {
       else setDraft("");
       setEmojiOpen(false);
     },
-    [draft, threadDraft, activeId, active]
+    [draft, threadDraft, activeId, active, account]
   );
+
+  /** Confirm the /meet composer: start an instant room or schedule an event. */
+  const launchMeeting = useCallback(async () => {
+    if (!meetDraft || !activeId) return;
+    const title = meetDraft.title.trim() || "Meeting";
+    const invitees = [...meetDraft.invitees];
+    setError(null);
+    try {
+      if (meetDraft.mode === "instant") {
+        const res = await fetch(`${SOCKET_URL}/api/meetings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({ title, inviteIds: invitees }),
+        });
+        const d = (await res.json()) as { meeting?: { code: string }; error?: string };
+        if (!res.ok || !d.meeting) throw new Error(d.error ?? "Could not create the meeting");
+        getAppSocket()?.emit("dm:send", {
+          convId: activeId,
+          text: `${title} — starting now, join: ${window.location.origin}/meet/${d.meeting.code}`,
+        });
+        setMeetDraft(null);
+        window.open(`/meet/${d.meeting.code}`, "_blank");
+        return;
+      }
+      const startTs = new Date(meetDraft.when).getTime();
+      if (!Number.isFinite(startTs)) throw new Error("Pick a valid date and time");
+      const res = await fetch(`${SOCKET_URL}/api/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          title,
+          startTs,
+          durationMin: meetDraft.duration,
+          participantIds: invitees,
+          conversationId: activeId,
+        }),
+      });
+      const d = (await res.json()) as {
+        event?: { startTs: number; meetingCode?: string | null };
+        error?: string;
+      };
+      if (!res.ok || !d.event) throw new Error(d.error ?? "Could not schedule the meeting");
+      const when = new Date(d.event.startTs).toLocaleString(undefined, {
+        weekday: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      const link = d.event.meetingCode
+        ? ` · join: ${window.location.origin}/meet/${d.event.meetingCode}`
+        : "";
+      getAppSocket()?.emit("dm:send", {
+        convId: activeId,
+        text: `${title} — ${when} · ${meetDraft.duration} min${link}`,
+      });
+      setMeetDraft(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create the meeting");
+    }
+  }, [meetDraft, activeId]);
 
   const commitEdit = useCallback(() => {
     const text = editDraft.trim();
@@ -697,6 +776,10 @@ export default function MessagesPage() {
 
   const dmPeer = (c: Conversation) => c.memberIds.find((id) => id !== account?.id) ?? c.id;
   const isPersonOnline = (id: string) => people.find((p) => p.id === id)?.online === true;
+  const isPersonBusy = (id: string) => people.find((p) => p.id === id)?.busy === true;
+  /** Presence dot class: busy (in a meeting) wins over plain online. */
+  const dotCls = (id: string) =>
+    isPersonBusy(id) ? "presence-dot busy" : isPersonOnline(id) ? "presence-dot on" : "presence-dot";
 
   const memberNamesOf = active ? Object.values(active.memberNames) : [];
   const typerNames = Object.values(typers);
@@ -716,7 +799,7 @@ export default function MessagesPage() {
     const isImage = m.attachment?.mime.startsWith("image/") ?? false;
     const chip = m.text.startsWith("✅ Task created")
       ? "task"
-      : m.text.startsWith("📅 ")
+      : m.text.includes("/meet/") || m.text.startsWith("📅 ")
         ? "event"
         : null;
     const mentionsMe =
@@ -731,7 +814,7 @@ export default function MessagesPage() {
             <p className="dm-deleted">This message was deleted</p>
             {!inThread && m.replyCount > 0 && (
               <button className="thread-link" onClick={() => setThreadFor(m.id)}>
-                💬 {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
+                <MessageSquare size={12} /> {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
               </button>
             )}
           </div>
@@ -774,7 +857,7 @@ export default function MessagesPage() {
                 target="_blank"
                 rel="noreferrer noopener"
               >
-                <span className="dm-file-icon">📎</span>
+                <span className="dm-file-icon"><Paperclip size={16} /></span>
                 <span className="dm-file-meta">
                   <span className="dm-file-name">{m.attachment.name}</span>
                   <span className="dm-file-size">{fmtSize(m.attachment.size)}</span>
@@ -836,14 +919,15 @@ export default function MessagesPage() {
                 setDetailsOpen(false);
               }}
             >
-              💬 {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"} <span>View thread →</span>
+                <MessageSquare size={12} /> {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}{" "}
+                <span>View thread →</span>
             </button>
           )}
 
           {/* Hover toolbar */}
           <div className="dm-actions">
             <button onClick={() => setReactFor(reactFor === m.id ? null : m.id)} title="Add reaction">
-              ☺+
+              <SmilePlus size={15} />
             </button>
             {!inThread && (
               <button
@@ -853,7 +937,7 @@ export default function MessagesPage() {
                 }}
                 title="Reply in thread"
               >
-                💬
+                <MessageSquare size={15} />
               </button>
             )}
             {mine && (
@@ -864,12 +948,12 @@ export default function MessagesPage() {
                 }}
                 title="Edit message"
               >
-                ✏️
+                <Pencil size={15} />
               </button>
             )}
             {mine && (
               <button onClick={() => deleteMessage(m.id)} title="Delete message">
-                🗑
+                <Trash2 size={15} />
               </button>
             )}
           </div>
@@ -943,17 +1027,12 @@ export default function MessagesPage() {
               <span className="assignee-avatar sm" style={{ background: colorForId(dmPeer(c)) }}>
                 {initials(convTitle(c))}
               </span>
-              <span className={isPersonOnline(dmPeer(c)) ? "presence-dot on" : "presence-dot"} />
+              <span className={dotCls(dmPeer(c))} />
             </span>
           ) : (
-            <span className="channel-hash">{c.kind === "channel" ? "#" : "👥"}</span>
+            <span className="channel-hash">{c.kind === "channel" ? "#" : <Users size={13} />}</span>
           )}
           <span className="conv-name">{convTitle(c)}</span>
-          {(call.counts[c.id] ?? 0) > 0 && (
-            <span className="conv-call-badge" title="Call in progress">
-              📹 {call.counts[c.id]}
-            </span>
-          )}
           {(unread[c.id] ?? 0) > 0 && <span className="unread-badge">{unread[c.id]}</span>}
         </button>
       </li>
@@ -981,7 +1060,7 @@ export default function MessagesPage() {
               title="New group chat"
               aria-label="New group chat"
             >
-              ✎
+              <SquarePen size={15} />
             </button>
           </div>
 
@@ -1021,7 +1100,7 @@ export default function MessagesPage() {
               className={view === "unread" ? "side-view active" : "side-view"}
               onClick={() => setView("unread")}
             >
-              <span className="sv-icon">☰</span> All unread
+              <span className="sv-icon"><Inbox size={14} /></span> All unread
               {Object.values(unread).reduce((a, b) => a + b, 0) > 0 && (
                 <span className="unread-badge">
                   {Object.values(unread).reduce((a, b) => a + b, 0)}
@@ -1032,13 +1111,13 @@ export default function MessagesPage() {
               className={view === "threads" ? "side-view active" : "side-view"}
               onClick={() => setView("threads")}
             >
-              <span className="sv-icon">🧵</span> Threads
+              <span className="sv-icon"><MessagesSquare size={14} /></span> Threads
             </button>
             <button
               className={view === "mentions" ? "side-view active" : "side-view"}
               onClick={() => setView("mentions")}
             >
-              <span className="sv-icon">＠</span> Mentions & reactions
+              <span className="sv-icon"><AtSign size={14} /></span> Mentions & reactions
             </button>
           </nav>
 
@@ -1084,7 +1163,7 @@ export default function MessagesPage() {
           {starredConvs.length > 0 && (
             <>
               <div className="msg-side-head">
-                <h3>⭐ Starred</h3>
+                <h3><Star size={12} /> Starred</h3>
               </div>
               <ul className="conv-list">{starredConvs.map(convRow)}</ul>
             </>
@@ -1222,11 +1301,13 @@ export default function MessagesPage() {
                         <span className="assignee-avatar" style={{ background: colorForId(p.id) }}>
                           {initials(p.name)}
                         </span>
-                        <span className={p.online ? "presence-dot on" : "presence-dot"} />
+                        <span className={dotCls(p.id)} />
                       </span>
                       <span className="conv-text">
                         <span className="conv-name">{p.name}</span>
-                        <span className="conv-preview">{p.online ? "Active now" : p.email}</span>
+                        <span className="conv-preview">
+                          {p.busy ? "In a meeting" : p.online ? "Active now" : p.email}
+                        </span>
                       </span>
                       <span className="conv-msg-cta">Message</span>
                     </button>
@@ -1337,7 +1418,7 @@ export default function MessagesPage() {
                   >
                     <span className="hit-conv">
                       {it.kind === "mention"
-                        ? `＠ ${it.message.authorName} mentioned you in ${it.convName}`
+                        ? `@ ${it.message.authorName} mentioned you in ${it.convName}`
                         : `${it.emoji} ${(it.by ?? []).join(", ")} reacted in ${it.convName}`}
                       {" · "}
                       {clockTime(it.ts)}
@@ -1367,11 +1448,27 @@ export default function MessagesPage() {
                     title={starred.has(active.id) ? "Remove from starred" : "Add to starred"}
                     aria-label="Star conversation"
                   >
-                    {starred.has(active.id) ? "★" : "☆"}
+                    <Star size={15} fill={starred.has(active.id) ? "currentColor" : "none"} />
                   </button>
                   {active.kind === "dm" && (
-                    <span className={isPersonOnline(dmPeer(active)) ? "presence-note on" : "presence-note"}>
-                      {isPersonOnline(dmPeer(active)) ? "● Active now" : "○ Away"}
+                    <span
+                      className={
+                        isPersonBusy(dmPeer(active))
+                          ? "presence-note busy"
+                          : isPersonOnline(dmPeer(active))
+                            ? "presence-note on"
+                            : "presence-note"
+                      }
+                    >
+                      {isPersonBusy(dmPeer(active)) ? (
+                        <>
+                          <Video size={12} /> In a meeting
+                        </>
+                      ) : isPersonOnline(dmPeer(active)) ? (
+                        "● Active now"
+                      ) : (
+                        "○ Away"
+                      )}
                     </span>
                   )}
                   {active.kind !== "dm" && (
@@ -1394,35 +1491,9 @@ export default function MessagesPage() {
                   title="Conversation details"
                   aria-label="Conversation details"
                 >
-                  ⓘ
+                  <Info size={16} />
                 </button>
-                {call.inCall ? (
-                  <button className="btn-danger sm" onClick={call.leave}>
-                    Leave call
-                  </button>
-                ) : (
-                  <button
-                    className={activeCallCount > 0 ? "btn-primary sm" : "btn-secondary sm"}
-                    onClick={call.join}
-                    title="Start a huddle — audio and video go peer-to-peer"
-                  >
-                    📹 {activeCallCount > 0 ? `Join huddle (${activeCallCount})` : "Huddle"}
-                  </button>
-                )}
               </div>
-
-              {call.callError && <p className="form-error" style={{ padding: "8px 18px 0" }}>{call.callError}</p>}
-              {call.inCall && (
-                <CallPanel
-                  localStream={call.localStream}
-                  peers={call.peers}
-                  micOn={call.micOn}
-                  camOn={call.camOn}
-                  onToggleMic={call.toggleMic}
-                  onToggleCam={call.toggleCam}
-                  onLeave={call.leave}
-                />
-              )}
 
               <div className={threadFor || detailsOpen ? "msg-body with-thread" : "msg-body"}>
                 <div className="msg-scroll">
@@ -1496,9 +1567,7 @@ export default function MessagesPage() {
                                   {initials(active.memberNames[id] ?? "?")}
                                 </span>
                                 <span
-                                  className={
-                                    id === account.id || isPersonOnline(id) ? "presence-dot on" : "presence-dot"
-                                  }
+                                  className={id === account.id ? "presence-dot on" : dotCls(id)}
                                 />
                               </span>
                               <span>
@@ -1514,13 +1583,9 @@ export default function MessagesPage() {
                           className={starred.has(active.id) ? "btn-secondary sm" : "btn-secondary sm"}
                           onClick={() => toggleStar(active.id)}
                         >
-                          {starred.has(active.id) ? "★ Starred" : "☆ Star"}
+                          <Star size={13} fill={starred.has(active.id) ? "currentColor" : "none"} />{" "}
+                          {starred.has(active.id) ? "Starred" : "Star"}
                         </button>
-                        {!call.inCall && (
-                          <button className="btn-secondary sm" onClick={call.join}>
-                            📹 Start huddle
-                          </button>
-                        )}
                         {active.kind !== "dm" && (
                           <button className="btn-danger sm" onClick={leaveConv}>
                             Leave {active.kind === "channel" ? "channel" : "group"}
@@ -1575,10 +1640,106 @@ export default function MessagesPage() {
                 )}
               </div>
 
+              {meetDraft && (
+                <div className="meet-composer" role="dialog" aria-label="Set up a meeting">
+                  <div className="meet-composer-head">
+                    <span className="meet-composer-title">
+                      <Video size={15} /> Set up a meeting
+                    </span>
+                    <button
+                      className="icon-btn"
+                      onClick={() => setMeetDraft(null)}
+                      aria-label="Close meeting composer"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  <div className="meet-composer-row">
+                    <input
+                      className="meet-composer-name"
+                      value={meetDraft.title}
+                      maxLength={80}
+                      placeholder="Meeting title"
+                      onChange={(e) => setMeetDraft({ ...meetDraft, title: e.target.value })}
+                      aria-label="Meeting title"
+                    />
+                    <div className="meet-mode-toggle" role="tablist">
+                      <button
+                        className={meetDraft.mode === "instant" ? "on" : ""}
+                        onClick={() => setMeetDraft({ ...meetDraft, mode: "instant" })}
+                      >
+                        <Video size={13} /> Instant
+                      </button>
+                      <button
+                        className={meetDraft.mode === "scheduled" ? "on" : ""}
+                        onClick={() => setMeetDraft({ ...meetDraft, mode: "scheduled" })}
+                      >
+                        <Calendar size={13} /> Schedule
+                      </button>
+                    </div>
+                  </div>
+                  <div className="meet-composer-row">
+                    {meetDraft.mode === "scheduled" && (
+                      <input
+                        type="datetime-local"
+                        value={meetDraft.when}
+                        onChange={(e) => setMeetDraft({ ...meetDraft, when: e.target.value })}
+                        aria-label="Meeting date and time"
+                      />
+                    )}
+                    <select
+                      value={meetDraft.duration}
+                      onChange={(e) => setMeetDraft({ ...meetDraft, duration: Number(e.target.value) })}
+                      aria-label="Duration"
+                    >
+                      {[15, 30, 45, 60, 90].map((n) => (
+                        <option key={n} value={n}>
+                          {n} min
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {active.memberIds.filter((id) => id !== account?.id).length > 0 && (
+                    <div className="meet-composer-invitees">
+                      <span className="meet-composer-label">
+                        <Users size={13} /> Invite
+                      </span>
+                      {active.memberIds
+                        .filter((id) => id !== account?.id)
+                        .map((id) => {
+                          const on = meetDraft.invitees.has(id);
+                          return (
+                            <button
+                              key={id}
+                              className={`invitee-chip ${on ? "on" : ""}`}
+                              onClick={() => {
+                                const next = new Set(meetDraft.invitees);
+                                if (on) next.delete(id);
+                                else next.add(id);
+                                setMeetDraft({ ...meetDraft, invitees: next });
+                              }}
+                            >
+                              {active.memberNames[id] ?? "Unknown"}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+                  <div className="meet-composer-actions">
+                    <button className="btn-primary sm" onClick={() => void launchMeeting()}>
+                      {meetDraft.mode === "instant" ? "Start meeting" : "Schedule meeting"}
+                    </button>
+                    <button className="btn-secondary sm" onClick={() => setMeetDraft(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {taskDraft && (
                 <div className="task-confirm">
                   <span className="task-confirm-label">
-                    ☑ Create task <strong>“{taskDraft}”</strong> in
+                    <CheckSquare size={14} /> Create task <strong>“{taskDraft}”</strong> in
                   </span>
                   {taskBoards.length === 0 ? (
                     <span className="muted-note">no editable boards — create one first</span>
@@ -1613,23 +1774,27 @@ export default function MessagesPage() {
                 />
                 <div className="compose-box">
                   <div className="compose-toolbar">
-                    <button onClick={() => wrapSelection("*")} title="Bold (*text*)">
-                      <b>B</b>
+                    <button onClick={() => wrapSelection("*")} title="Bold (*text*)" aria-label="Bold">
+                      <Bold size={14} />
                     </button>
-                    <button onClick={() => wrapSelection("_")} title="Italic (_text_)">
-                      <i>I</i>
+                    <button onClick={() => wrapSelection("_")} title="Italic (_text_)" aria-label="Italic">
+                      <Italic size={14} />
                     </button>
-                    <button onClick={() => wrapSelection("~")} title="Strikethrough (~text~)">
-                      <s>S</s>
+                    <button
+                      onClick={() => wrapSelection("~")}
+                      title="Strikethrough (~text~)"
+                      aria-label="Strikethrough"
+                    >
+                      <Strikethrough size={14} />
                     </button>
-                    <button onClick={() => wrapSelection("`")} title="Inline code (`code`)">
-                      {"</>"}
+                    <button onClick={() => wrapSelection("`")} title="Inline code (`code`)" aria-label="Inline code">
+                      <Code size={14} />
                     </button>
-                    <button onClick={() => wrapSelection("```\n", "\n```")} title="Code block">
-                      {"{ }"}
+                    <button onClick={() => wrapSelection("```\n", "\n```")} title="Code block" aria-label="Code block">
+                      <Braces size={14} />
                     </button>
-                    <button onClick={() => wrapSelection("> ", "")} title="Quote">
-                      ❝
+                    <button onClick={() => wrapSelection("> ", "")} title="Quote" aria-label="Quote">
+                      <Quote size={14} />
                     </button>
                     <span className="compose-toolbar-sep" />
                     <button
@@ -1639,15 +1804,29 @@ export default function MessagesPage() {
                         setMentionIdx(0);
                       }}
                       title="Mention someone"
+                      aria-label="Mention someone"
                     >
-                      @
+                      <AtSign size={14} />
                     </button>
                     <button
                       onClick={() => setEmojiOpen((v) => !v)}
                       title="Emoji"
                       aria-label="Emoji picker"
                     >
-                      ☺
+                      <Smile size={14} />
+                    </button>
+                    <button
+                      onClick={() => setMeetDraft({
+                        title: "",
+                        mode: "instant",
+                        when: nextSlotLocal(),
+                        duration: 30,
+                        invitees: new Set(active.memberIds.filter((id) => id !== account?.id)),
+                      })}
+                      title="Start or schedule a meeting (/meet)"
+                      aria-label="Start or schedule a meeting"
+                    >
+                      <Video size={14} />
                     </button>
                     <button
                       onClick={() => fileRef.current?.click()}
@@ -1655,7 +1834,7 @@ export default function MessagesPage() {
                       title="Attach a file (max 8 MB)"
                       aria-label="Attach a file"
                     >
-                      {uploading ? "…" : "📎"}
+                      {uploading ? "…" : <Paperclip size={14} />}
                     </button>
                   </div>
                   <textarea
@@ -1705,7 +1884,7 @@ export default function MessagesPage() {
                       /task /meet
                     </span>
                     <button className="btn-primary sm" onClick={() => send()} disabled={!draft.trim()}>
-                      Send ➤
+                      Send <Send size={13} />
                     </button>
                   </div>
                 </div>
@@ -1734,13 +1913,13 @@ export default function MessagesPage() {
                         }}
                       >
                         {m.id.startsWith("@") ? (
-                          <span className="mention-at-icon">＠</span>
+                          <span className="mention-at-icon"><AtSign size={14} /></span>
                         ) : (
                           <span className="presence-wrap">
                             <span className="assignee-avatar sm" style={{ background: colorForId(m.id) }}>
                               {initials(m.name)}
                             </span>
-                            <span className={isPersonOnline(m.id) ? "presence-dot on" : "presence-dot"} />
+                            <span className={dotCls(m.id)} />
                           </span>
                         )}
                         <span className="mention-opt-name">{m.name}</span>

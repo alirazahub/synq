@@ -102,6 +102,12 @@ check(
   rn2?.type ?? "none"
 );
 
+// 4c. @channel pings every member with a mention notification
+const benChanNotify = waitFor(sB, "notify:new");
+sA.emit("dm:send", { convId, text: "@channel standup in 5" });
+const cn = await benChanNotify;
+check("@channel notifies members", cn?.type === "chat.mention", cn?.type ?? "none");
+
 // 5. Unread: thread replies don't bump unread; top-level messages do
 sA.emit("dm:send", { convId, text: "Second top-level" });
 await sleep(400);
@@ -163,7 +169,57 @@ check("Ben leaves #general", left.status === 200);
 channels = (await req("GET", "/api/channels", null, b.token)).json.channels;
 check("directory shows him not joined", channels.some((c) => c.id === convId && !c.joined));
 
-// 12. Presence offline after disconnect
+// 12. Meetings: create by code, look up, busy presence while inside
+const meet = (await req("POST", "/api/meetings", { title: "Standup" }, a.token)).json.meeting;
+check("meeting created with code", /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(meet?.code ?? ""), meet?.code);
+const lookup = await req("GET", `/api/meetings/${meet.code}`, null, b.token);
+check("meeting lookup by code", lookup.status === 200 && lookup.json.meeting?.title === "Standup");
+const badLookup = await req("GET", "/api/meetings/xxx-nope-xxx", null, b.token);
+check("unknown meeting code -> 404", badLookup.status === 404);
+
+const benBusy = waitFor(sB, "org:presence");
+sA.emit("call:join", { convId: meet.code });
+const busyEvt = await benBusy;
+check("busy presence broadcast on meeting join", busyEvt?.busy === true, JSON.stringify(busyEvt));
+people = (await req("GET", "/api/org/people", null, b.token)).json.people;
+check("directory shows Ana in a meeting", people.find((p) => p.name === "Ana")?.busy === true);
+
+const benFree = waitFor(sB, "org:presence");
+sA.emit("call:leave", { convId: meet.code });
+const freeEvt = await benFree;
+check("busy cleared on meeting leave", freeEvt?.busy === false, JSON.stringify(freeEvt));
+
+// 13. Instant meeting invites notify the invitees
+const benInvite = waitFor(sB, "notify:new");
+await req("POST", "/api/meetings", { title: "Quick sync", inviteIds: [b.account.id] }, a.token);
+const inv = await benInvite;
+check(
+  "meeting invite notifies invitee",
+  inv?.type === "call.started" && inv.link.startsWith("/meet/"),
+  JSON.stringify(inv)
+);
+
+// 14. Scheduled events carry a meeting room code and do NOT create a group chat
+const convsBefore = (await req("GET", "/api/conversations", null, b.token)).json.conversations.length;
+const evt = (
+  await req(
+    "POST",
+    "/api/events",
+    {
+      title: "Planning",
+      startTs: Date.now() + 3_600_000,
+      durationMin: 30,
+      participantIds: [b.account.id],
+    },
+    a.token
+  )
+).json.event;
+check("event gets a meeting room code", /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(evt?.meetingCode ?? ""));
+check("event has no auto-created chat group", evt?.conversationId == null, evt?.conversationId);
+const convsAfter = (await req("GET", "/api/conversations", null, b.token)).json.conversations.length;
+check("no new conversation appeared for invitee", convsAfter === convsBefore, `${convsBefore} -> ${convsAfter}`);
+
+// 14. Presence offline after disconnect
 sA.disconnect();
 await sleep(400);
 people = (await req("GET", "/api/org/people", null, b.token)).json.people;

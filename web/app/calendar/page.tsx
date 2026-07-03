@@ -180,12 +180,12 @@ export default function CalendarPage() {
                           </span>
                         </>
                       );
-                      return e.conversationId ? (
+                      return e.meetingCode || e.conversationId ? (
                         <a
                           key={e.id}
                           className="cal-event"
                           style={{ top, height }}
-                          href={`/messages?c=${e.conversationId}`}
+                          href={e.meetingCode ? `/meet/${e.meetingCode}` : `/messages?c=${e.conversationId}`}
                           title={`${e.title} — ${Object.values(e.participantNames).join(", ")}`}
                         >
                           {inner}
