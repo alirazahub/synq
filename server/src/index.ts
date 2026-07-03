@@ -32,8 +32,11 @@ import {
   columnSetWipSchema,
   conversationCreateSchema,
   cursorMoveSchema,
+  dmDeleteSchema,
+  dmEditSchema,
   dmReactSchema,
   dmSendSchema,
+  dmTypingSchema,
   eventCreateSchema,
   inviteCreateSchema,
   linkAccessSchema,
@@ -113,6 +116,13 @@ const store = await createStore(config.DATABASE_URL);
 const history = new BoardHistory();
 const presence = new Map<string, Map<string, User>>(); // boardId -> socketId -> user
 const calls = new Map<string, Map<string, CallPeerInfo>>(); // convId -> socketId -> peer
+// Org-wide presence (Slack-style green dots): userId -> open socket count.
+const onlineCounts = new Map<string, number>();
+const userOrgCache = new Map<string, string>(); // userId -> org domain
+
+export function isOnline(userId: string): boolean {
+  return (onlineCounts.get(userId) ?? 0) > 0;
+}
 
 // Rate limits: mutations are cheap but not free; cursors are high-frequency by design.
 const mutationLimiter = new TokenBucket(20, 10);
@@ -393,7 +403,7 @@ app.get("/api/org/people", requireAuth, async (req: AuthedRequest, res) => {
     org,
     people: users
       .filter((u) => u.id !== me.id)
-      .map((u) => ({ id: u.id, name: u.name, email: u.email })),
+      .map((u) => ({ id: u.id, name: u.name, email: u.email, online: isOnline(u.id) })),
   });
 });
 
@@ -487,6 +497,7 @@ app.post("/api/events", requireAuth, async (req: AuthedRequest, res) => {
       id: newId("cv", 12),
       kind: "group",
       name: parsed.data.title.slice(0, 60),
+      topic: "",
       org,
       memberIds: participants.map((p) => p.id),
       memberNames: Object.fromEntries(participants.map((p) => [p.id, p.name])),
@@ -663,7 +674,25 @@ app.get("/api/me/overview", requireAuth, async (req: AuthedRequest, res) => {
 /* ─── REST: org-scoped conversations (DMs & group chats) ── */
 
 app.get("/api/conversations", requireAuth, async (req: AuthedRequest, res) => {
-  res.json({ conversations: await store.listConversationsForUser(req.auth!.sub) });
+  const userId = req.auth!.sub;
+  const conversations = await store.listConversationsForUser(userId);
+  const reads = await store.getReads(userId);
+  // Unread counts per conversation: messages after my read marker, from others.
+  const unread: Record<string, number> = {};
+  for (const conv of conversations) {
+    conv.topic ??= "";
+    const marker = reads[conv.id] ?? 0;
+    if (conv.lastTs <= marker) continue;
+    const messages = await store.getMessages(conv.id);
+    let n = 0;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.ts <= marker) break;
+      if (m.authorId !== userId && !m.parentId) n += 1;
+    }
+    if (n > 0) unread[conv.id] = n;
+  }
+  res.json({ conversations, unread });
 });
 
 app.post("/api/conversations", requireAuth, async (req: AuthedRequest, res) => {
@@ -672,6 +701,29 @@ app.post("/api/conversations", requireAuth, async (req: AuthedRequest, res) => {
   const parsed = conversationCreateSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
   const org = orgOf(me.email);
+
+  // Public channels: created by one person, joinable by the whole org.
+  if (parsed.data.kind === "channel") {
+    const data = parsed.data;
+    const existing = await store.listChannelsByOrg(org);
+    if (existing.some((c) => c.name === data.name))
+      return res.status(409).json({ error: `#${data.name} already exists — join it instead` });
+    const conv: Conversation = {
+      id: newId("cv", 12),
+      kind: "channel",
+      name: data.name,
+      topic: data.topic ?? "",
+      org,
+      memberIds: [me.id],
+      memberNames: { [me.id]: me.name },
+      createdBy: me.id,
+      createdAt: Date.now(),
+      lastTs: Date.now(),
+      lastPreview: "",
+    };
+    await store.saveConversation(conv);
+    return res.status(201).json({ conversation: conv });
+  }
 
   // Resolve the other members and enforce the same-organization rule.
   const otherIds =
@@ -702,6 +754,7 @@ app.post("/api/conversations", requireAuth, async (req: AuthedRequest, res) => {
     id: newId("cv", 12),
     kind: parsed.data.kind,
     name: parsed.data.kind === "group" ? parsed.data.name : "",
+    topic: "",
     org,
     memberIds: members.map((m) => m.id),
     memberNames: Object.fromEntries(members.map((m) => [m.id, m.name])),
@@ -733,12 +786,95 @@ app.get("/api/conversations/:id/messages", requireAuth, async (req: AuthedReques
   if (!conv || !conv.memberIds.includes(req.auth!.sub))
     return res.status(404).json({ error: "Conversation not found" });
   const messages = await store.getMessages(conv.id);
-  // Backfill fields for messages stored before attachments/reactions existed.
+  // Backfill fields for messages stored before newer features existed.
   for (const m of messages) {
     m.attachment ??= null;
     m.reactions ??= {};
+    m.parentId ??= null;
+    m.replyCount ??= 0;
+    m.editedAt ??= null;
+    m.deleted ??= false;
   }
   res.json({ conversation: conv, messages });
+});
+
+/* ─── REST: public channels (browse / join / leave) ── */
+
+app.get("/api/channels", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const channels = await store.listChannelsByOrg(orgOf(me.email));
+  res.json({
+    channels: channels.map((c) => ({
+      id: c.id,
+      name: c.name,
+      topic: c.topic ?? "",
+      members: c.memberIds.length,
+      joined: c.memberIds.includes(me.id),
+    })),
+  });
+});
+
+app.post("/api/conversations/:id/join", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const conv = await store.getConversation(String(req.params.id).slice(0, 64));
+  if (!conv || conv.kind !== "channel" || conv.org !== orgOf(me.email))
+    return res.status(404).json({ error: "Channel not found" });
+  if (!conv.memberIds.includes(me.id)) {
+    conv.memberIds.push(me.id);
+    conv.memberNames[me.id] = me.name;
+    await store.saveConversation(conv);
+  }
+  res.json({ conversation: conv });
+});
+
+app.post("/api/conversations/:id/leave", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const conv = await store.getConversation(String(req.params.id).slice(0, 64));
+  if (!conv || !conv.memberIds.includes(userId))
+    return res.status(404).json({ error: "Conversation not found" });
+  if (conv.kind === "dm") return res.status(400).json({ error: "You can't leave a DM" });
+  conv.memberIds = conv.memberIds.filter((id) => id !== userId);
+  delete conv.memberNames[userId];
+  await store.saveConversation(conv);
+  res.json({ ok: true });
+});
+
+/* ─── REST: read markers + message search ── */
+
+app.post("/api/conversations/:id/read", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const conv = await store.getConversation(String(req.params.id).slice(0, 64));
+  if (!conv || !conv.memberIds.includes(userId))
+    return res.status(404).json({ error: "Conversation not found" });
+  const reads = await store.getReads(userId);
+  reads[conv.id] = Date.now();
+  await store.saveReads(userId, reads);
+  res.json({ ok: true });
+});
+
+app.get("/api/messages/search", requireAuth, async (req: AuthedRequest, res) => {
+  const q = String(req.query.q ?? "").trim().toLowerCase().slice(0, 80);
+  if (q.length < 2) return res.json({ results: [] });
+  const conversations = await store.listConversationsForUser(req.auth!.sub);
+  const results: { message: DirectMessage; convId: string; convName: string }[] = [];
+  for (const conv of conversations) {
+    const messages = await store.getMessages(conv.id);
+    for (const m of messages) {
+      if (m.deleted || !m.text.toLowerCase().includes(q)) continue;
+      const convName =
+        conv.kind === "dm"
+          ? Object.entries(conv.memberNames)
+              .filter(([id]) => id !== req.auth!.sub)
+              .map(([, n]) => n)
+              .join(", ") || "Direct message"
+          : conv.name;
+      results.push({ message: m, convId: conv.id, convName });
+    }
+  }
+  results.sort((a, b) => b.message.ts - a.message.ts);
+  res.json({ results: results.slice(0, 25) });
 });
 
 /* ─── Socket handling ──────────────────────────────────── */
@@ -773,7 +909,23 @@ io.on("connection", (socket: AppSocket) => {
 
   // Authenticated users get a personal room so notifications and DMs reach
   // every tab they have open, regardless of which board (if any) it shows.
-  if (state.account) socket.join(`user:${state.account.sub}`);
+  if (state.account) {
+    socket.join(`user:${state.account.sub}`);
+    const userId = state.account.sub;
+    void (async () => {
+      let org = userOrgCache.get(userId);
+      if (!org) {
+        const u = await store.getUserById(userId);
+        if (!u) return;
+        org = orgOf(u.email);
+        userOrgCache.set(userId, org);
+      }
+      socket.join(`org:${org}`);
+      const count = (onlineCounts.get(userId) ?? 0) + 1;
+      onlineCounts.set(userId, count);
+      if (count === 1) io.to(`org:${org}`).emit("org:presence", { userId, online: true });
+    })();
+  }
 
   function emitMeta(boardId: string) {
     io.to(boardId)
@@ -938,6 +1090,15 @@ io.on("connection", (socket: AppSocket) => {
     if (!parsed.data.text && !parsed.data.attachment)
       return emitError(socket, "invalid", "Message needs text or a file");
 
+    const messages = await store.getMessages(conv.id);
+
+    // Thread replies attach to a top-level parent (one level deep, like Slack).
+    let parent: DirectMessage | undefined;
+    if (parsed.data.parentId) {
+      parent = messages.find((m) => m.id === parsed.data.parentId && !m.parentId);
+      if (!parent) return emitError(socket, "not_found", "That thread no longer exists");
+    }
+
     const message: DirectMessage = {
       id: newId("dm"),
       convId: conv.id,
@@ -946,25 +1107,55 @@ io.on("connection", (socket: AppSocket) => {
       text: parsed.data.text,
       attachment: parsed.data.attachment ?? null,
       reactions: {},
+      parentId: parent?.id ?? null,
+      replyCount: 0,
+      editedAt: null,
+      deleted: false,
       ts: Date.now(),
     };
-    const messages = await store.getMessages(conv.id);
     messages.push(message);
     if (messages.length > MAX_DM_MESSAGES) messages.splice(0, messages.length - MAX_DM_MESSAGES);
+    if (parent) parent.replyCount = (parent.replyCount ?? 0) + 1;
     await store.saveMessages(conv.id, messages);
-    conv.lastTs = message.ts;
-    const preview = message.text || `📎 ${message.attachment?.name ?? "file"}`;
-    conv.lastPreview = `${message.authorName}: ${preview.slice(0, 80)}`;
-    await store.saveConversation(conv);
 
+    // Thread replies don't bump the conversation in the sidebar — Slack keeps
+    // thread chatter out of the channel's unread state.
+    if (!parent) {
+      conv.lastTs = message.ts;
+      const preview = message.text || `📎 ${message.attachment?.name ?? "file"}`;
+      conv.lastPreview = `${message.authorName}: ${preview.slice(0, 80)}`;
+      await store.saveConversation(conv);
+    }
+
+    // @mentions: match member display names, notify even if they're online.
+    const mentioned = new Set<string>();
+    if (message.text.includes("@")) {
+      const lower = message.text.toLowerCase();
+      for (const [id, name] of Object.entries(conv.memberNames)) {
+        if (id === state.account.sub) continue;
+        if (name && lower.includes(`@${name.toLowerCase()}`)) mentioned.add(id);
+      }
+    }
+
+    const convLabel = conv.kind === "dm" ? "your DM" : `#${conv.name}`;
     for (const memberId of conv.memberIds) {
       io.to(`user:${memberId}`).emit("dm:new", message);
+      if (parent) io.to(`user:${memberId}`).emit("dm:update", parent);
       if (memberId === state.account.sub) continue;
+      if (mentioned.has(memberId)) {
+        void notify(
+          memberId,
+          "chat.mention",
+          `${message.authorName} mentioned you in ${convLabel}`,
+          message.text.slice(0, 100),
+          `/messages?c=${conv.id}`
+        );
+        continue;
+      }
       // Members with no open tab get a persistent notification instead of
       // one bell entry per message for people already watching the thread.
-      const online = (io.sockets.adapter.rooms.get(`user:${memberId}`)?.size ?? 0) > 0;
-      if (!online) {
-        const from = conv.kind === "group" ? `${message.authorName} in "${conv.name}"` : message.authorName;
+      if (!isOnline(memberId) && !parent) {
+        const from = conv.kind === "dm" ? message.authorName : `${message.authorName} in ${convLabel}`;
         void notify(
           memberId,
           "chat.message",
@@ -973,6 +1164,68 @@ io.on("connection", (socket: AppSocket) => {
           `/messages?c=${conv.id}`
         );
       }
+    }
+  });
+
+  /* Edit own message (Slack-style, shows an "edited" tag). */
+  socket.on("dm:edit", async (raw) => {
+    if (!state.account) return;
+    const parsed = dmEditSchema.safeParse(raw);
+    if (!parsed.success) return emitError(socket, "invalid", "Invalid edit");
+    if (!mutationLimiter.take(socket.id)) return;
+    const conv = await store.getConversation(parsed.data.convId);
+    if (!conv || !conv.memberIds.includes(state.account.sub))
+      return emitError(socket, "not_found", "Conversation not found");
+    const messages = await store.getMessages(conv.id);
+    const message = messages.find((m) => m.id === parsed.data.messageId);
+    if (!message || message.deleted) return emitError(socket, "not_found", "Message not found");
+    if (message.authorId !== state.account.sub)
+      return emitError(socket, "forbidden", "You can only edit your own messages");
+    message.text = parsed.data.text;
+    message.editedAt = Date.now();
+    await store.saveMessages(conv.id, messages);
+    for (const memberId of conv.memberIds)
+      io.to(`user:${memberId}`).emit("dm:update", message);
+  });
+
+  /* Delete own message — tombstoned so thread structure survives. */
+  socket.on("dm:delete", async (raw) => {
+    if (!state.account) return;
+    const parsed = dmDeleteSchema.safeParse(raw);
+    if (!parsed.success) return emitError(socket, "invalid", "Invalid delete");
+    if (!mutationLimiter.take(socket.id)) return;
+    const conv = await store.getConversation(parsed.data.convId);
+    if (!conv || !conv.memberIds.includes(state.account.sub))
+      return emitError(socket, "not_found", "Conversation not found");
+    const messages = await store.getMessages(conv.id);
+    const message = messages.find((m) => m.id === parsed.data.messageId);
+    if (!message) return emitError(socket, "not_found", "Message not found");
+    if (message.authorId !== state.account.sub)
+      return emitError(socket, "forbidden", "You can only delete your own messages");
+    message.deleted = true;
+    message.text = "";
+    message.attachment = null;
+    message.reactions = {};
+    await store.saveMessages(conv.id, messages);
+    for (const memberId of conv.memberIds)
+      io.to(`user:${memberId}`).emit("dm:update", message);
+  });
+
+  /* Typing indicator — fire-and-forget relay to the other members. */
+  socket.on("dm:typing", async (raw) => {
+    if (!state.account) return;
+    const parsed = dmTypingSchema.safeParse(raw);
+    if (!parsed.success) return;
+    if (!cursorLimiter.take(socket.id)) return;
+    const conv = await store.getConversation(parsed.data.convId);
+    if (!conv || !conv.memberIds.includes(state.account.sub)) return;
+    for (const memberId of conv.memberIds) {
+      if (memberId === state.account.sub) continue;
+      io.to(`user:${memberId}`).emit("dm:typing", {
+        convId: conv.id,
+        userId: state.account.sub,
+        name: state.account.name,
+      });
     }
   });
 
@@ -1304,6 +1557,17 @@ io.on("connection", (socket: AppSocket) => {
     mutationLimiter.drop(socket.id);
     cursorLimiter.drop(socket.id);
     for (const convId of [...joinedCalls]) leaveCall(convId);
+    if (state.account) {
+      const userId = state.account.sub;
+      const count = Math.max(0, (onlineCounts.get(userId) ?? 1) - 1);
+      if (count === 0) {
+        onlineCounts.delete(userId);
+        const org = userOrgCache.get(userId);
+        if (org) io.to(`org:${org}`).emit("org:presence", { userId, online: false });
+      } else {
+        onlineCounts.set(userId, count);
+      }
+    }
     if (!state.boardId) return;
     const room = presence.get(state.boardId);
     if (!room) return;

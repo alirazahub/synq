@@ -56,6 +56,11 @@ export interface BoardStore {
   getConversation(id: string): Promise<Conversation | null>;
   saveConversation(conv: Conversation): Promise<void>;
   listConversationsForUser(userId: string): Promise<Conversation[]>;
+  /** Public channels of an org — for the channel browser (join without invite). */
+  listChannelsByOrg(org: string): Promise<Conversation[]>;
+  /** convId -> last-read timestamp, per user (unread counts). */
+  getReads(userId: string): Promise<Record<string, number>>;
+  saveReads(userId: string, reads: Record<string, number>): Promise<void>;
   getMessages(convId: string): Promise<DirectMessage[]>;
   saveMessages(convId: string, messages: DirectMessage[]): Promise<void>;
 
@@ -87,6 +92,7 @@ export class MemoryStore implements BoardStore {
   private dms = new Map<string, DirectMessage[]>();
   private notifications = new Map<string, AppNotification[]>();
   private events = new Map<string, OrgEvent>();
+  private reads = new Map<string, Record<string, number>>();
 
   async getBoard(id: string): Promise<Board | null> {
     return this.boards.get(id) ?? null;
@@ -147,6 +153,17 @@ export class MemoryStore implements BoardStore {
     return [...this.conversations.values()]
       .filter((c) => c.memberIds.includes(userId))
       .sort((a, b) => b.lastTs - a.lastTs);
+  }
+  async listChannelsByOrg(org: string): Promise<Conversation[]> {
+    return [...this.conversations.values()]
+      .filter((c) => c.kind === "channel" && c.org === org)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async getReads(userId: string): Promise<Record<string, number>> {
+    return this.reads.get(userId) ?? {};
+  }
+  async saveReads(userId: string, reads: Record<string, number>): Promise<void> {
+    this.reads.set(userId, reads);
   }
   async getMessages(convId: string): Promise<DirectMessage[]> {
     return this.dms.get(convId) ?? [];
@@ -240,6 +257,11 @@ export class PostgresStore implements BoardStore {
         data JSONB NOT NULL,
         start_ts BIGINT NOT NULL,
         end_ts BIGINT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS conv_reads (
+        user_id TEXT PRIMARY KEY,
+        data JSONB NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
     `);
@@ -375,6 +397,30 @@ export class PostgresStore implements BoardStore {
     return rows
       .map((r) => r.data as Conversation)
       .sort((a, b) => b.lastTs - a.lastTs);
+  }
+  async listChannelsByOrg(org: string): Promise<Conversation[]> {
+    const { rows } = await this.pool.query(
+      "SELECT data FROM conversations WHERE data->>'kind' = 'channel' AND data->>'org' = $1",
+      [org]
+    );
+    return rows.map((r) => r.data as Conversation).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async getReads(userId: string): Promise<Record<string, number>> {
+    const { rows } = await this.pool.query("SELECT data FROM conv_reads WHERE user_id = $1", [
+      userId,
+    ]);
+    return rows.length ? (rows[0].data as Record<string, number>) : {};
+  }
+  async saveReads(userId: string, reads: Record<string, number>): Promise<void> {
+    try {
+      await this.pool.query(
+        `INSERT INTO conv_reads (user_id, data, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (user_id) DO UPDATE SET data = $2, updated_at = now()`,
+        [userId, JSON.stringify(reads)]
+      );
+    } catch (err) {
+      logger.error("postgres reads save failed", { userId, err: String(err) });
+    }
   }
   async getMessages(convId: string): Promise<DirectMessage[]> {
     const { rows } = await this.pool.query("SELECT data FROM conv_messages WHERE conv_id = $1", [

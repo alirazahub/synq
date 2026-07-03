@@ -185,6 +185,18 @@ export const conversationCreateSchema = z.discriminatedUnion("kind", [
     name: z.string().trim().min(1).max(60),
     memberIds: z.array(z.string().min(1).max(64)).min(1).max(20),
   }),
+  z.object({
+    kind: z.literal("channel"),
+    /** Slack-style channel names: lowercase, digits, dashes. */
+    name: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(1)
+      .max(40)
+      .regex(/^[a-z0-9][a-z0-9-_]*$/, "channel names use lowercase letters, digits and dashes"),
+    topic: z.string().trim().max(140).optional().default(""),
+  }),
 ]);
 
 export const attachmentSchema = z.object({
@@ -200,6 +212,23 @@ export const dmSendSchema = z.object({
   /** Text may be empty when the message is only an attachment. */
   text: z.string().trim().max(LIMITS.commentText),
   attachment: attachmentSchema.nullish(),
+  /** When set, this message is a thread reply to the given parent. */
+  parentId: z.string().min(1).max(64).nullish(),
+});
+
+export const dmEditSchema = z.object({
+  convId: z.string().min(1).max(64),
+  messageId: z.string().min(1).max(64),
+  text: z.string().trim().min(1).max(LIMITS.commentText),
+});
+
+export const dmDeleteSchema = z.object({
+  convId: z.string().min(1).max(64),
+  messageId: z.string().min(1).max(64),
+});
+
+export const dmTypingSchema = z.object({
+  convId: z.string().min(1).max(64),
 });
 
 export const dmReactSchema = z.object({

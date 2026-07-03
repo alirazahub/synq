@@ -7,6 +7,7 @@ const TYPE_ICONS: Record<string, string> = {
   "board.invite": "📋",
   "chat.group": "👥",
   "chat.message": "💬",
+  "chat.mention": "＠",
   "call.started": "📹",
   "event.invite": "📅",
 };

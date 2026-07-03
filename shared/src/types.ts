@@ -60,6 +60,7 @@ export type NotificationType =
   | "board.invite"
   | "chat.group"
   | "chat.message"
+  | "chat.mention"
   | "call.started"
   | "event.invite";
 
@@ -78,11 +79,20 @@ export interface AppNotification {
 
 /* ── Direct & group messaging (org-scoped) ── */
 
+/**
+ * dm      — private 1:1
+ * group   — private, invite-only group
+ * channel — public to the whole org; anyone can browse and join
+ */
+export type ConversationKind = "dm" | "group" | "channel";
+
 export interface Conversation {
   id: string;
-  kind: "dm" | "group";
-  /** group title; empty for DMs (clients show the other member's name) */
+  kind: ConversationKind;
+  /** group/channel title; empty for DMs (clients show the other member's name) */
   name: string;
+  /** channel topic/description — shown in the header */
+  topic: string;
   /** email domain shared by every member */
   org: string;
   memberIds: string[];
@@ -110,6 +120,14 @@ export interface DirectMessage {
   attachment: Attachment | null;
   /** emoji -> ids of users who reacted with it */
   reactions: Record<string, string[]>;
+  /** id of the message this replies to — thread replies live outside the main stream */
+  parentId: string | null;
+  /** number of thread replies (maintained on parent messages) */
+  replyCount: number;
+  /** set when the author edits the message */
+  editedAt: number | null;
+  /** tombstone: text cleared, attachment removed */
+  deleted: boolean;
   ts: number;
 }
 
@@ -274,7 +292,12 @@ export interface ServerToClientEvents {
   "notify:new": (notification: AppNotification) => void;
   "dm:new": (message: DirectMessage) => void;
   "dm:react": (payload: { convId: string; messageId: string; reactions: Record<string, string[]> }) => void;
+  /** Edited or deleted message — replace it in place. */
+  "dm:update": (message: DirectMessage) => void;
+  "dm:typing": (payload: { convId: string; userId: string; name: string }) => void;
   "conv:new": (conversation: Conversation) => void;
+  /** Someone in the org came online / went offline. */
+  "org:presence": (payload: { userId: string; online: boolean }) => void;
   /* Call lifecycle & signaling */
   "call:peers": (payload: { convId: string; peers: CallPeerInfo[] }) => void;
   "call:peer-joined": (payload: { convId: string; peer: CallPeerInfo }) => void;
@@ -309,8 +332,16 @@ export interface ClientToServerEvents {
   "card:focus": (payload: { cardId: string | null }) => void;
   "chat:send": (payload: { text: string }) => void;
   "chat:typing": () => void;
-  "dm:send": (payload: { convId: string; text: string; attachment?: Attachment | null }) => void;
+  "dm:send": (payload: {
+    convId: string;
+    text: string;
+    attachment?: Attachment | null;
+    parentId?: string | null;
+  }) => void;
   "dm:react": (payload: { convId: string; messageId: string; emoji: string }) => void;
+  "dm:edit": (payload: { convId: string; messageId: string; text: string }) => void;
+  "dm:delete": (payload: { convId: string; messageId: string }) => void;
+  "dm:typing": (payload: { convId: string }) => void;
   "call:join": (payload: { convId: string }) => void;
   "call:leave": (payload: { convId: string }) => void;
   "call:signal": (payload: { convId: string; to: string; data: CallSignalData }) => void;

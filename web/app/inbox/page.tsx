@@ -11,6 +11,7 @@ import { timeAgo } from "../../lib/format";
 const NEEDS_YOU: AppNotification["type"][] = [
   "board.invite",
   "chat.group",
+  "chat.mention",
   "call.started",
   "event.invite",
 ];
@@ -19,6 +20,7 @@ const TYPE_ICON: Record<AppNotification["type"], string> = {
   "board.invite": "📋",
   "chat.group": "👥",
   "chat.message": "💬",
+  "chat.mention": "＠",
   "call.started": "📹",
   "event.invite": "📅",
 };
@@ -27,6 +29,7 @@ const TYPE_ACTION: Record<AppNotification["type"], string> = {
   "board.invite": "Review",
   "chat.group": "Open",
   "chat.message": "Reply",
+  "chat.mention": "Reply",
   "call.started": "Join",
   "event.invite": "View",
 };
