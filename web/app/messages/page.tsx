@@ -11,6 +11,7 @@ import { ThemeToggle } from "../../components/ThemeToggle";
 import { SideRail } from "../../components/SideRail";
 import { clockTime, colorForId, initials } from "../../lib/format";
 import { renderMessage } from "../../lib/message-format";
+import { notifyUnreadRefresh, setActiveConv } from "../../lib/chat-alerts";
 
 const EMOJIS = [
   "😀", "😂", "😊", "😍", "🤔", "😎", "😢", "😅", "🙌", "👏", "👍", "👎",
@@ -44,6 +45,33 @@ interface PersonWithPresence extends OrgPerson {
   online?: boolean;
 }
 
+type SideView = "conv" | "unread" | "threads" | "mentions";
+
+interface UnreadGroup {
+  convId: string;
+  convName: string;
+  kind: string;
+  messages: DirectMessage[];
+}
+
+interface ThreadDigest {
+  convId: string;
+  convName: string;
+  parent: DirectMessage;
+  replies: DirectMessage[];
+  lastTs: number;
+}
+
+interface MentionItem {
+  kind: "mention" | "reaction";
+  convId: string;
+  convName: string;
+  message: DirectMessage;
+  emoji?: string;
+  by?: string[];
+  ts: number;
+}
+
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -71,6 +99,13 @@ export default function MessagesPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [view, setView] = useState<SideView>("conv");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [starred, setStarred] = useState<Set<string>>(new Set());
+  const [unreadGroups, setUnreadGroups] = useState<UnreadGroup[] | null>(null);
+  const [threadDigests, setThreadDigests] = useState<ThreadDigest[] | null>(null);
+  const [mentionItems, setMentionItems] = useState<MentionItem[] | null>(null);
   const [threadFor, setThreadFor] = useState<string | null>(null);
   const [threadDraft, setThreadDraft] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -85,6 +120,8 @@ export default function MessagesPage() {
   const [chanTopic, setChanTopic] = useState("");
   const [searchQ, setSearchQ] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
+  const [mentionQ, setMentionQ] = useState<string | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
   const [taskDraft, setTaskDraft] = useState<string | null>(null);
   const [taskBoards, setTaskBoards] = useState<BoardPick[]>([]);
   const [taskBoard, setTaskBoard] = useState("");
@@ -100,6 +137,120 @@ export default function MessagesPage() {
   const active = convs.find((c) => c.id === activeId) ?? null;
   const call = useCall(activeId);
   const activeCallCount = activeId ? (call.counts[activeId] ?? 0) : 0;
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  /* Starred conversations persist locally, like Slack's Starred section. */
+  useEffect(() => {
+    if (!account) return;
+    try {
+      const raw = localStorage.getItem(`lb-starred-${account.id}`);
+      if (raw) setStarred(new Set(JSON.parse(raw) as string[]));
+    } catch {
+      // corrupted storage — start fresh
+    }
+  }, [account]);
+
+  const toggleStar = useCallback(
+    (convId: string) => {
+      setStarred((cur) => {
+        const next = new Set(cur);
+        if (next.has(convId)) next.delete(convId);
+        else next.add(convId);
+        if (account) localStorage.setItem(`lb-starred-${account.id}`, JSON.stringify([...next]));
+        return next;
+      });
+    },
+    [account]
+  );
+
+  /** Open a conversation (from any view/list). */
+  const openConv = useCallback((convId: string) => {
+    setView("conv");
+    setActiveId(convId);
+  }, []);
+
+  /* Lazy-load data for the Slack-style views. */
+  useEffect(() => {
+    if (!account || view === "conv") return;
+    const opts = { headers: authHeaders() };
+    if (view === "unread") {
+      setUnreadGroups(null);
+      fetch(`${SOCKET_URL}/api/me/unread`, opts)
+        .then((r) => (r.ok ? r.json() : { groups: [] }))
+        .then((d: { groups: UnreadGroup[] }) => setUnreadGroups(d.groups))
+        .catch(() => setUnreadGroups([]));
+    } else if (view === "threads") {
+      setThreadDigests(null);
+      fetch(`${SOCKET_URL}/api/me/threads`, opts)
+        .then((r) => (r.ok ? r.json() : { threads: [] }))
+        .then((d: { threads: ThreadDigest[] }) => setThreadDigests(d.threads))
+        .catch(() => setThreadDigests([]));
+    } else {
+      setMentionItems(null);
+      fetch(`${SOCKET_URL}/api/me/mentions`, opts)
+        .then((r) => (r.ok ? r.json() : { items: [] }))
+        .then((d: { items: MentionItem[] }) => setMentionItems(d.items))
+        .catch(() => setMentionItems([]));
+    }
+  }, [account, view]);
+
+  /* ── @mention autocomplete ──
+   * Typing "@" (at start or after a space) opens a picker with the open
+   * conversation's members, plus @channel/@here for channels and groups. */
+  const mentionCandidates = useMemo(() => {
+    if (mentionQ === null || !active || !account) return [];
+    const members = active.memberIds
+      .filter((id) => id !== account.id)
+      .map((id) => ({ id, name: active.memberNames[id] ?? "" }))
+      .filter((m) => m.name);
+    const special =
+      active.kind === "dm"
+        ? []
+        : [
+            { id: "@channel", name: "channel" },
+            { id: "@here", name: "here" },
+          ];
+    const q = mentionQ.toLowerCase();
+    return [...members, ...special]
+      .filter((m) => m.name.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [mentionQ, active, account]);
+
+  /** Look backwards from the caret for an unfinished "@query" token. */
+  const detectMention = useCallback((value: string, caret: number) => {
+    const match = /(?:^|\s)@([\w .-]{0,30})$/.exec(value.slice(0, caret));
+    setMentionQ(match ? match[1]! : null);
+    setMentionIdx(0);
+  }, []);
+
+  /** Replace the "@query" being typed with the chosen "@Name ". */
+  const insertMention = useCallback(
+    (name: string) => {
+      const el = composerRef.current;
+      const caret = el?.selectionStart ?? draft.length;
+      const before = draft.slice(0, caret).replace(/@[\w .-]*$/, `@${name} `);
+      setDraft(before + draft.slice(caret));
+      setMentionQ(null);
+      requestAnimationFrame(() => {
+        el?.focus();
+        el?.setSelectionRange(before.length, before.length);
+      });
+    },
+    [draft]
+  );
+
+  /** Wrap the composer selection in formatting markers (B/I/strike/code). */
+  const wrapSelection = useCallback((before: string, after = before) => {
+    const el = composerRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    setDraft((d) => d.slice(0, start) + before + d.slice(start, end) + after + d.slice(end));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + before.length, end + before.length);
+    });
+  }, []);
 
   // Ref mirror so socket handlers see the current selection without rebinding.
   const activeIdRef = useRef<string | null>(null);
@@ -117,8 +268,17 @@ export default function MessagesPage() {
     fetch(`${SOCKET_URL}/api/conversations/${convId}/read`, {
       method: "POST",
       headers: authHeaders(),
-    }).catch(() => {});
+    })
+      .then(() => notifyUnreadRefresh())
+      .catch(() => {});
   }, []);
+
+  /* Tell the global alerts hook which conversation is on screen so it
+   * doesn't badge/ping for messages the user is already reading. */
+  useEffect(() => {
+    setActiveConv(view === "conv" ? activeId : null);
+    return () => setActiveConv(null);
+  }, [activeId, view]);
 
   /* Initial data: org directory + my conversations (+ deep link ?c=<id>) */
   useEffect(() => {
@@ -669,7 +829,13 @@ export default function MessagesPage() {
           )}
 
           {!inThread && m.replyCount > 0 && (
-            <button className="thread-link" onClick={() => setThreadFor(m.id)}>
+            <button
+              className="thread-link"
+              onClick={() => {
+                setThreadFor(m.id);
+                setDetailsOpen(false);
+              }}
+            >
               💬 {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"} <span>View thread →</span>
             </button>
           )}
@@ -680,7 +846,13 @@ export default function MessagesPage() {
               ☺+
             </button>
             {!inThread && (
-              <button onClick={() => setThreadFor(m.id)} title="Reply in thread">
+              <button
+                onClick={() => {
+                  setThreadFor(m.id);
+                  setDetailsOpen(false);
+                }}
+                title="Reply in thread"
+              >
                 💬
               </button>
             )}
@@ -754,16 +926,54 @@ export default function MessagesPage() {
   const channelConvs = convs.filter((c) => c.kind === "channel");
   const groupConvs = convs.filter((c) => c.kind === "group");
   const dmConvs = convs.filter((c) => c.kind === "dm");
+  const starredConvs = convs.filter((c) => starred.has(c.id));
+  const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0);
+
+  /** One sidebar row, shared by Starred / Channels / DMs sections. */
+  const convRow = (c: Conversation) => {
+    const isActive = view === "conv" && c.id === activeId;
+    return (
+      <li key={c.id}>
+        <button
+          className={`conv-item${c.kind === "channel" ? " channel" : ""}${isActive ? " active" : ""}${unread[c.id] ? " unread" : ""}`}
+          onClick={() => openConv(c.id)}
+        >
+          {c.kind === "dm" ? (
+            <span className="presence-wrap">
+              <span className="assignee-avatar sm" style={{ background: colorForId(dmPeer(c)) }}>
+                {initials(convTitle(c))}
+              </span>
+              <span className={isPersonOnline(dmPeer(c)) ? "presence-dot on" : "presence-dot"} />
+            </span>
+          ) : (
+            <span className="channel-hash">{c.kind === "channel" ? "#" : "👥"}</span>
+          )}
+          <span className="conv-name">{convTitle(c)}</span>
+          {(call.counts[c.id] ?? 0) > 0 && (
+            <span className="conv-call-badge" title="Call in progress">
+              📹 {call.counts[c.id]}
+            </span>
+          )}
+          {(unread[c.id] ?? 0) > 0 && <span className="unread-badge">{unread[c.id]}</span>}
+        </button>
+      </li>
+    );
+  };
 
   return (
     <div className="shell">
       <SideRail active="messages" account={account} onLogout={logout} />
       <main className="messages-wrap shell-main">
-        <aside className="msg-side">
+        <aside className="msg-side slack-side">
           <div className="ws-head">
-            <strong className="ws-name">{org ? org.split(".")[0] : "…"}</strong>
+            <div className="ws-id">
+              <strong className="ws-name">{org ? org.split(".")[0] : "…"}</strong>
+              <span className="ws-me">
+                <span className="presence-dot on inline" /> {account.name}
+              </span>
+            </div>
             <button
-              className={groupMode ? "icon-btn sm active" : "icon-btn sm"}
+              className={groupMode ? "compose-btn active" : "compose-btn"}
               onClick={() => {
                 setGroupMode((v) => !v);
                 setBrowserOpen(false);
@@ -780,7 +990,7 @@ export default function MessagesPage() {
             <input
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder={`Search ${org ? org.split(".")[0] : "workspace"} messages…`}
+              placeholder={`Search ${org ? org.split(".")[0] : "workspace"}…`}
               aria-label="Search messages"
             />
             {searchHits !== null && (
@@ -791,7 +1001,7 @@ export default function MessagesPage() {
                     key={h.message.id}
                     className="msg-search-hit"
                     onClick={() => {
-                      setActiveId(h.convId);
+                      openConv(h.convId);
                       setSearchQ("");
                     }}
                   >
@@ -804,6 +1014,33 @@ export default function MessagesPage() {
               </div>
             )}
           </div>
+
+          {/* Slack-style views */}
+          <nav className="side-views">
+            <button
+              className={view === "unread" ? "side-view active" : "side-view"}
+              onClick={() => setView("unread")}
+            >
+              <span className="sv-icon">☰</span> All unread
+              {Object.values(unread).reduce((a, b) => a + b, 0) > 0 && (
+                <span className="unread-badge">
+                  {Object.values(unread).reduce((a, b) => a + b, 0)}
+                </span>
+              )}
+            </button>
+            <button
+              className={view === "threads" ? "side-view active" : "side-view"}
+              onClick={() => setView("threads")}
+            >
+              <span className="sv-icon">🧵</span> Threads
+            </button>
+            <button
+              className={view === "mentions" ? "side-view active" : "side-view"}
+              onClick={() => setView("mentions")}
+            >
+              <span className="sv-icon">＠</span> Mentions & reactions
+            </button>
+          </nav>
 
           {groupMode && (
             <div className="group-form">
@@ -844,10 +1081,19 @@ export default function MessagesPage() {
             </div>
           )}
 
+          {starredConvs.length > 0 && (
+            <>
+              <div className="msg-side-head">
+                <h3>⭐ Starred</h3>
+              </div>
+              <ul className="conv-list">{starredConvs.map(convRow)}</ul>
+            </>
+          )}
+
           <div className="msg-side-head">
             <h3>Channels</h3>
             <button
-              className="icon-btn sm"
+              className="side-add"
               title="Browse & create channels"
               aria-label="Browse channels"
               onClick={() => {
@@ -905,24 +1151,8 @@ export default function MessagesPage() {
           )}
 
           <ul className="conv-list">
-            {[...channelConvs, ...groupConvs].map((c) => (
-              <li key={c.id}>
-                <button
-                  className={`conv-item channel${c.id === activeId ? " active" : ""}${unread[c.id] ? " unread" : ""}`}
-                  onClick={() => setActiveId(c.id)}
-                >
-                  <span className="channel-hash">{c.kind === "channel" ? "#" : "👥"}</span>
-                  <span className="conv-name">{c.name}</span>
-                  {(call.counts[c.id] ?? 0) > 0 && (
-                    <span className="conv-call-badge" title="Call in progress">
-                      📹 {call.counts[c.id]}
-                    </span>
-                  )}
-                  {(unread[c.id] ?? 0) > 0 && <span className="unread-badge">{unread[c.id]}</span>}
-                </button>
-              </li>
-            ))}
-            {channelConvs.length + groupConvs.length === 0 && (
+            {channelConvs.map(convRow)}
+            {channelConvs.length === 0 && (
               <p className="muted-note" style={{ padding: "0 12px" }}>
                 No channels yet — click + to browse or create one.
               </p>
@@ -930,73 +1160,194 @@ export default function MessagesPage() {
           </ul>
 
           <div className="msg-side-head">
-            <h3>Direct messages</h3>
+            <h3>Group chats</h3>
+            <button
+              className="side-add"
+              title="New group chat"
+              aria-label="New group chat"
+              onClick={() => {
+                setGroupMode((v) => !v);
+                setBrowserOpen(false);
+              }}
+            >
+              +
+            </button>
           </div>
           <ul className="conv-list">
-            {dmConvs.map((c) => {
-              const peer = dmPeer(c);
-              return (
-                <li key={c.id}>
-                  <button
-                    className={`conv-item${c.id === activeId ? " active" : ""}${unread[c.id] ? " unread" : ""}`}
-                    onClick={() => setActiveId(c.id)}
-                  >
-                    <span className="presence-wrap">
-                      <span className="assignee-avatar sm" style={{ background: colorForId(peer) }}>
-                        {initials(convTitle(c))}
-                      </span>
-                      <span className={isPersonOnline(peer) ? "presence-dot on" : "presence-dot"} />
-                    </span>
-                    <span className="conv-name">{convTitle(c)}</span>
-                    {(call.counts[c.id] ?? 0) > 0 && (
-                      <span className="conv-call-badge" title="Call in progress">
-                        📹 {call.counts[c.id]}
-                      </span>
-                    )}
-                    {(unread[c.id] ?? 0) > 0 && <span className="unread-badge">{unread[c.id]}</span>}
-                  </button>
-                </li>
-              );
-            })}
-            {dmConvs.length === 0 && (
+            {groupConvs.map(convRow)}
+            {groupConvs.length === 0 && (
               <p className="muted-note" style={{ padding: "0 12px" }}>
-                Message someone from the directory below.
+                Click + to start a group chat.
               </p>
             )}
           </ul>
 
           <div className="msg-side-head">
-            <h3>People in @{org || "…"}</h3>
+            <h3>Direct messages</h3>
+            <button
+              className="side-add"
+              title="New direct message"
+              aria-label="New direct message"
+              onClick={() => setPeopleOpen((v) => !v)}
+            >
+              +
+            </button>
           </div>
-          <ul className="people-list">
-            {people.map((p) => (
-              <li key={p.id}>
-                <button className="conv-item" onClick={() => openDm(p.id)} title={p.email}>
-                  <span className="presence-wrap">
-                    <span className="assignee-avatar" style={{ background: colorForId(p.id) }}>
-                      {initials(p.name)}
-                    </span>
-                    <span className={p.online ? "presence-dot on" : "presence-dot"} />
-                  </span>
-                  <span className="conv-text">
-                    <span className="conv-name">{p.name}</span>
-                    <span className="conv-preview">{p.online ? "Active now" : p.email}</span>
-                  </span>
-                  <span className="conv-msg-cta">Message</span>
-                </button>
-              </li>
-            ))}
-            {people.length === 0 && (
+          <ul className="conv-list">
+            {dmConvs.map(convRow)}
+            {dmConvs.length === 0 && (
               <p className="muted-note" style={{ padding: "0 12px" }}>
-                When teammates sign up with an @{org || "…"} email, they appear here.
+                Click + to message a teammate.
               </p>
             )}
           </ul>
+
+          {peopleOpen && (
+            <>
+              <div className="msg-side-head">
+                <h3>People in @{org || "…"}</h3>
+              </div>
+              <ul className="people-list">
+                {people.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      className="conv-item"
+                      onClick={() => {
+                        openDm(p.id);
+                        setPeopleOpen(false);
+                      }}
+                      title={p.email}
+                    >
+                      <span className="presence-wrap">
+                        <span className="assignee-avatar" style={{ background: colorForId(p.id) }}>
+                          {initials(p.name)}
+                        </span>
+                        <span className={p.online ? "presence-dot on" : "presence-dot"} />
+                      </span>
+                      <span className="conv-text">
+                        <span className="conv-name">{p.name}</span>
+                        <span className="conv-preview">{p.online ? "Active now" : p.email}</span>
+                      </span>
+                      <span className="conv-msg-cta">Message</span>
+                    </button>
+                  </li>
+                ))}
+                {people.length === 0 && (
+                  <p className="muted-note" style={{ padding: "0 12px" }}>
+                    When teammates sign up with an @{org || "…"} email, they appear here.
+                  </p>
+                )}
+              </ul>
+            </>
+          )}
           {error && <p className="form-error" style={{ padding: "0 12px" }}>{error}</p>}
         </aside>
 
         <section className="msg-thread">
-          {!active ? (
+          {view === "unread" ? (
+            <div className="view-page">
+              <div className="msg-thread-head">
+                <strong>All unread</strong>
+                <span className="thread-head-spacer" />
+                <span className="muted-note">{totalUnread} unread</span>
+              </div>
+              <div className="view-scroll">
+                {unreadGroups === null && <div className="board-loading"><div className="spinner" /></div>}
+                {unreadGroups?.length === 0 && (
+                  <p className="view-empty">🎉 You're all caught up. No unread messages.</p>
+                )}
+                {unreadGroups?.map((g) => (
+                  <div className="view-group" key={g.convId}>
+                    <button className="view-group-head" onClick={() => openConv(g.convId)}>
+                      <strong>{g.kind === "channel" ? `# ${g.convName}` : g.convName}</strong>
+                      <span className="conv-msg-cta">Open →</span>
+                    </button>
+                    {g.messages.map((m) => (
+                      <button key={m.id} className="view-hit" onClick={() => openConv(g.convId)}>
+                        <span className="hit-conv">
+                          {m.authorName} · {clockTime(m.ts)}
+                        </span>
+                        <span className="hit-text">{m.text.slice(0, 140) || "(attachment)"}</span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : view === "threads" ? (
+            <div className="view-page">
+              <div className="msg-thread-head">
+                <strong>Threads</strong>
+                <span className="thread-head-spacer" />
+                <span className="muted-note">Conversations you're part of</span>
+              </div>
+              <div className="view-scroll">
+                {threadDigests === null && <div className="board-loading"><div className="spinner" /></div>}
+                {threadDigests?.length === 0 && (
+                  <p className="view-empty">No threads yet — reply to any message to start one.</p>
+                )}
+                {threadDigests?.map((t) => (
+                  <div className="view-group" key={t.parent.id}>
+                    <button
+                      className="view-group-head"
+                      onClick={() => {
+                        openConv(t.convId);
+                        setThreadFor(t.parent.id);
+                        setDetailsOpen(false);
+                      }}
+                    >
+                      <strong>{t.convName}</strong>
+                      <span className="conv-msg-cta">View thread →</span>
+                    </button>
+                    <div className="view-hit static">
+                      <span className="hit-conv">
+                        {t.parent.authorName} · {clockTime(t.parent.ts)}
+                      </span>
+                      <span className="hit-text">{t.parent.deleted ? "(deleted)" : t.parent.text.slice(0, 140)}</span>
+                    </div>
+                    {t.replies.map((r) => (
+                      <div key={r.id} className="view-hit static reply">
+                        <span className="hit-conv">
+                          ↳ {r.authorName} · {clockTime(r.ts)}
+                        </span>
+                        <span className="hit-text">{r.text.slice(0, 140)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : view === "mentions" ? (
+            <div className="view-page">
+              <div className="msg-thread-head">
+                <strong>Mentions & reactions</strong>
+                <span className="thread-head-spacer" />
+                <span className="muted-note">Where people need you</span>
+              </div>
+              <div className="view-scroll">
+                {mentionItems === null && <div className="board-loading"><div className="spinner" /></div>}
+                {mentionItems?.length === 0 && (
+                  <p className="view-empty">No mentions or reactions yet.</p>
+                )}
+                {mentionItems?.map((it, i) => (
+                  <button
+                    key={`${it.message.id}-${it.emoji ?? "m"}-${i}`}
+                    className="view-hit card"
+                    onClick={() => openConv(it.convId)}
+                  >
+                    <span className="hit-conv">
+                      {it.kind === "mention"
+                        ? `＠ ${it.message.authorName} mentioned you in ${it.convName}`
+                        : `${it.emoji} ${(it.by ?? []).join(", ")} reacted in ${it.convName}`}
+                      {" · "}
+                      {clockTime(it.ts)}
+                    </span>
+                    <span className="hit-text">{it.message.text.slice(0, 140)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : !active ? (
             <div className="msg-empty">
               <p>Select a channel or DM, or message someone from your organization.</p>
               <p className="muted-note">
@@ -1010,6 +1361,14 @@ export default function MessagesPage() {
                   <strong>
                     {active.kind === "channel" ? `# ${active.name}` : convTitle(active)}
                   </strong>
+                  <button
+                    className={starred.has(active.id) ? "star-btn on" : "star-btn"}
+                    onClick={() => toggleStar(active.id)}
+                    title={starred.has(active.id) ? "Remove from starred" : "Add to starred"}
+                    aria-label="Star conversation"
+                  >
+                    {starred.has(active.id) ? "★" : "☆"}
+                  </button>
                   {active.kind === "dm" && (
                     <span className={isPersonOnline(dmPeer(active)) ? "presence-note on" : "presence-note"}>
                       {isPersonOnline(dmPeer(active)) ? "● Active now" : "○ Away"}
@@ -1026,11 +1385,17 @@ export default function MessagesPage() {
                   )}
                 </div>
                 <span className="thread-head-spacer" />
-                {active.kind !== "dm" && (
-                  <button className="btn-secondary sm" onClick={leaveConv} title="Leave">
-                    Leave
-                  </button>
-                )}
+                <button
+                  className={detailsOpen ? "icon-btn active" : "icon-btn"}
+                  onClick={() => {
+                    setDetailsOpen((v) => !v);
+                    setThreadFor(null);
+                  }}
+                  title="Conversation details"
+                  aria-label="Conversation details"
+                >
+                  ⓘ
+                </button>
                 {call.inCall ? (
                   <button className="btn-danger sm" onClick={call.leave}>
                     Leave call
@@ -1059,7 +1424,7 @@ export default function MessagesPage() {
                 />
               )}
 
-              <div className={threadFor ? "msg-body with-thread" : "msg-body"}>
+              <div className={threadFor || detailsOpen ? "msg-body with-thread" : "msg-body"}>
                 <div className="msg-scroll">
                   {topLevel.map((m, i) => {
                     const prev = topLevel[i - 1];
@@ -1090,6 +1455,81 @@ export default function MessagesPage() {
                   )}
                   <div ref={endRef} />
                 </div>
+
+                {/* Details pane — Slack's channel/DM info sidebar */}
+                {detailsOpen && !threadFor && (
+                  <aside className="thread-pane details-pane">
+                    <div className="thread-pane-head">
+                      <strong>Details</strong>
+                      <button className="icon-btn sm" onClick={() => setDetailsOpen(false)} aria-label="Close details">
+                        ×
+                      </button>
+                    </div>
+                    <div className="thread-pane-scroll">
+                      <div className="details-block">
+                        <h4>{active.kind === "channel" ? `# ${active.name}` : convTitle(active)}</h4>
+                        {active.kind !== "dm" && (
+                          <p className="details-topic">
+                            <span className="details-label">Topic</span>
+                            {active.topic || "No topic set"}
+                          </p>
+                        )}
+                        <p className="details-topic">
+                          <span className="details-label">Created</span>
+                          {new Date(active.createdAt).toLocaleDateString(undefined, {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          })}{" "}
+                          by {active.memberNames[active.createdBy] ?? "someone"}
+                        </p>
+                      </div>
+                      <div className="details-block">
+                        <h4>
+                          Members <span className="muted-note">{active.memberIds.length}</span>
+                        </h4>
+                        <ul className="details-members">
+                          {active.memberIds.map((id) => (
+                            <li key={id}>
+                              <span className="presence-wrap">
+                                <span className="assignee-avatar sm" style={{ background: colorForId(id) }}>
+                                  {initials(active.memberNames[id] ?? "?")}
+                                </span>
+                                <span
+                                  className={
+                                    id === account.id || isPersonOnline(id) ? "presence-dot on" : "presence-dot"
+                                  }
+                                />
+                              </span>
+                              <span>
+                                {active.memberNames[id] ?? "someone"}
+                                {id === account.id ? " (you)" : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="details-block actions">
+                        <button
+                          className={starred.has(active.id) ? "btn-secondary sm" : "btn-secondary sm"}
+                          onClick={() => toggleStar(active.id)}
+                        >
+                          {starred.has(active.id) ? "★ Starred" : "☆ Star"}
+                        </button>
+                        {!call.inCall && (
+                          <button className="btn-secondary sm" onClick={call.join}>
+                            📹 Start huddle
+                          </button>
+                        )}
+                        {active.kind !== "dm" && (
+                          <button className="btn-danger sm" onClick={leaveConv}>
+                            Leave {active.kind === "channel" ? "channel" : "group"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </aside>
+                )}
 
                 {/* Thread pane */}
                 {threadFor && threadParent && (
@@ -1171,48 +1611,145 @@ export default function MessagesPage() {
                   }}
                   aria-label="Attach a file"
                 />
-                <button
-                  className="icon-btn"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={uploading}
-                  title="Attach a file (max 8 MB)"
-                  aria-label="Attach a file"
-                >
-                  {uploading ? "…" : "＋"}
-                </button>
-                <textarea
-                  value={draft}
-                  rows={1}
-                  maxLength={500}
-                  placeholder={`Message ${active.kind === "dm" ? convTitle(active) : `#${active.name}`} — *bold* _italic_ \`code\` @mention /task /meet`}
-                  onChange={(e) => {
-                    setDraft(e.target.value);
-                    emitTyping();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      send();
-                    }
-                  }}
-                  aria-label="Message text"
-                />
-                <button
-                  className="icon-btn"
-                  onClick={() => setEmojiOpen((v) => !v)}
-                  title="Emoji"
-                  aria-label="Emoji picker"
-                >
-                  ☺
-                </button>
-                <button className="btn-primary sm" onClick={() => send()} disabled={!draft.trim()}>
-                  Send
-                </button>
+                <div className="compose-box">
+                  <div className="compose-toolbar">
+                    <button onClick={() => wrapSelection("*")} title="Bold (*text*)">
+                      <b>B</b>
+                    </button>
+                    <button onClick={() => wrapSelection("_")} title="Italic (_text_)">
+                      <i>I</i>
+                    </button>
+                    <button onClick={() => wrapSelection("~")} title="Strikethrough (~text~)">
+                      <s>S</s>
+                    </button>
+                    <button onClick={() => wrapSelection("`")} title="Inline code (`code`)">
+                      {"</>"}
+                    </button>
+                    <button onClick={() => wrapSelection("```\n", "\n```")} title="Code block">
+                      {"{ }"}
+                    </button>
+                    <button onClick={() => wrapSelection("> ", "")} title="Quote">
+                      ❝
+                    </button>
+                    <span className="compose-toolbar-sep" />
+                    <button
+                      onClick={() => {
+                        wrapSelection("@", "");
+                        setMentionQ("");
+                        setMentionIdx(0);
+                      }}
+                      title="Mention someone"
+                    >
+                      @
+                    </button>
+                    <button
+                      onClick={() => setEmojiOpen((v) => !v)}
+                      title="Emoji"
+                      aria-label="Emoji picker"
+                    >
+                      ☺
+                    </button>
+                    <button
+                      onClick={() => fileRef.current?.click()}
+                      disabled={uploading}
+                      title="Attach a file (max 8 MB)"
+                      aria-label="Attach a file"
+                    >
+                      {uploading ? "…" : "📎"}
+                    </button>
+                  </div>
+                  <textarea
+                    ref={composerRef}
+                    value={draft}
+                    rows={1}
+                    maxLength={500}
+                    placeholder={`Message ${active.kind === "dm" ? convTitle(active) : `#${active.name}`}`}
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      detectMention(e.target.value, e.target.selectionStart ?? e.target.value.length);
+                      emitTyping();
+                    }}
+                    onKeyDown={(e) => {
+                      if (mentionQ !== null && mentionCandidates.length > 0) {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setMentionIdx((i) => (i + 1) % mentionCandidates.length);
+                          return;
+                        }
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                          return;
+                        }
+                        if (e.key === "Enter" || e.key === "Tab") {
+                          e.preventDefault();
+                          insertMention(mentionCandidates[mentionIdx]!.name);
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          setMentionQ(null);
+                          return;
+                        }
+                      }
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                    onBlur={() => setTimeout(() => setMentionQ(null), 150)}
+                    aria-label="Message text"
+                  />
+                  <div className="compose-foot">
+                    <span className="compose-hint">
+                      <strong>Enter</strong> to send · <strong>Shift+Enter</strong> for a new line ·
+                      /task /meet
+                    </span>
+                    <button className="btn-primary sm" onClick={() => send()} disabled={!draft.trim()}>
+                      Send ➤
+                    </button>
+                  </div>
+                </div>
                 {emojiOpen && (
                   <div className="emoji-pop" role="menu">
                     {EMOJIS.map((e) => (
                       <button key={e} onClick={() => setDraft((d) => d + e)} aria-label={`Emoji ${e}`}>
                         {e}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {mentionQ !== null && mentionCandidates.length > 0 && (
+                  <div className="mention-pop" role="listbox" aria-label="Mention someone">
+                    {mentionCandidates.map((m, i) => (
+                      <button
+                        key={m.id}
+                        className={i === mentionIdx ? "mention-opt active" : "mention-opt"}
+                        role="option"
+                        aria-selected={i === mentionIdx}
+                        onMouseEnter={() => setMentionIdx(i)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          insertMention(m.name);
+                        }}
+                      >
+                        {m.id.startsWith("@") ? (
+                          <span className="mention-at-icon">＠</span>
+                        ) : (
+                          <span className="presence-wrap">
+                            <span className="assignee-avatar sm" style={{ background: colorForId(m.id) }}>
+                              {initials(m.name)}
+                            </span>
+                            <span className={isPersonOnline(m.id) ? "presence-dot on" : "presence-dot"} />
+                          </span>
+                        )}
+                        <span className="mention-opt-name">{m.name}</span>
+                        {m.id === "@channel" && (
+                          <span className="muted-note">Notify everyone here</span>
+                        )}
+                        {m.id === "@here" && (
+                          <span className="muted-note">Notify active members</span>
+                        )}
                       </button>
                     ))}
                   </div>

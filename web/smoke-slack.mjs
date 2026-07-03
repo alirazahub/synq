@@ -83,17 +83,48 @@ check("mention notification (even while online)", n1?.type === "chat.mention", n
 // 4. Threads: Ben replies in a thread; parent replyCount updates live for Ana
 const anaUpdate = waitFor(sA, "dm:update");
 const anaReply = waitFor(sA, "dm:new");
+const anaReplyNotify = waitFor(sA, "notify:new");
 sB.emit("dm:send", { convId, text: "On it!", parentId: m1.id });
 const reply = await anaReply;
 check("thread reply carries parentId", reply?.parentId === m1.id);
 const updated = await anaUpdate;
 check("parent replyCount incremented", updated?.id === m1.id && updated.replyCount === 1);
+const rn1 = await anaReplyNotify;
+check("thread reply notifies parent author", rn1?.type === "chat.reply", rn1?.type ?? "none");
+
+// 4b. Reactions: Ana reacts to Ben's reply — Ben gets a reaction notification
+const benReactNotify = waitFor(sB, "notify:new");
+sA.emit("dm:react", { convId, messageId: reply.id, emoji: "🎉" });
+const rn2 = await benReactNotify;
+check(
+  "reaction notifies message author",
+  rn2?.type === "chat.reaction" && rn2.title.includes("🎉"),
+  rn2?.type ?? "none"
+);
 
 // 5. Unread: thread replies don't bump unread; top-level messages do
 sA.emit("dm:send", { convId, text: "Second top-level" });
 await sleep(400);
 let convs = (await req("GET", "/api/conversations", null, b.token)).json;
 check("unread counts top-level only", convs.unread?.[convId] >= 1, JSON.stringify(convs.unread));
+
+// 5b. "All unread" view groups the actual unread messages
+const unreadView = (await req("GET", "/api/me/unread", null, b.token)).json.groups;
+check(
+  "all-unread view groups messages",
+  unreadView?.some((g) => g.convId === convId && g.messages.some((m) => m.text.includes("Second top-level")))
+);
+
+// 5c. "Threads" view lists threads I'm part of
+const threadsA = (await req("GET", "/api/me/threads", null, a.token)).json.threads;
+check("threads view lists Ana's thread", threadsA?.some((t) => t.parent.id === m1.id && t.replies.length === 1));
+const threadsB = (await req("GET", "/api/me/threads", null, b.token)).json.threads;
+check("threads view lists Ben's thread (he replied)", threadsB?.some((t) => t.parent.id === m1.id));
+
+// 5d. "Mentions & reactions" view surfaces the @Ben mention
+const mentionsB = (await req("GET", "/api/me/mentions", null, b.token)).json.items;
+check("mentions view lists @Ben mention", mentionsB?.some((i) => i.kind === "mention" && i.message.id === m1.id));
+
 await req("POST", `/api/conversations/${convId}/read`, null, b.token);
 convs = (await req("GET", "/api/conversations", null, b.token)).json;
 check("read marker clears unread", !convs.unread?.[convId]);

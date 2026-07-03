@@ -8,6 +8,8 @@ const TYPE_ICONS: Record<string, string> = {
   "chat.group": "👥",
   "chat.message": "💬",
   "chat.mention": "＠",
+  "chat.reply": "🧵",
+  "chat.reaction": "☺",
   "call.started": "📹",
   "event.invite": "📅",
 };

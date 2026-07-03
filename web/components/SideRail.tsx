@@ -1,6 +1,7 @@
 "use client";
 import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
+import { useMessageAlerts } from "../hooks/useMessageAlerts";
 import { AccountMenu } from "./AccountMenu";
 import { IconCalendar, IconChart, IconChat, IconHome, IconInbox } from "./icons";
 
@@ -27,6 +28,7 @@ export function SideRail({
   onLogout: () => void;
 }) {
   const { unread } = useNotifications();
+  const { msgUnread, toasts, dismissToast } = useMessageAlerts(account);
 
   return (
     <nav className="rail" aria-label="Primary">
@@ -43,6 +45,9 @@ export function SideRail({
         </a>
         <a href="/messages" className={railCls(active === "messages")} title="Messages">
           <IconChat />
+          {msgUnread > 0 && (
+            <span className="rail-badge">{msgUnread > 99 ? "99+" : msgUnread}</span>
+          )}
         </a>
         <a href="/calendar" className={railCls(active === "calendar")} title="Calendar">
           <IconCalendar />
@@ -54,6 +59,26 @@ export function SideRail({
       <div className="rail-bottom">
         <AccountMenu account={account} onLogout={onLogout} placement="rail" />
       </div>
+
+      {toasts.length > 0 && (
+        <div className="msg-toast-stack" role="status" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className="msg-toast">
+              <a href={`/messages?c=${t.convId}`} className="msg-toast-body">
+                <span className="msg-toast-title">💬 {t.author}</span>
+                <span className="msg-toast-text">{t.text.slice(0, 110)}</span>
+              </a>
+              <button
+                className="msg-toast-close"
+                onClick={() => dismissToast(t.id)}
+                aria-label="Dismiss notification"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </nav>
   );
 }

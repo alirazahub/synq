@@ -12,6 +12,7 @@ const NEEDS_YOU: AppNotification["type"][] = [
   "board.invite",
   "chat.group",
   "chat.mention",
+  "chat.reply",
   "call.started",
   "event.invite",
 ];
@@ -21,6 +22,8 @@ const TYPE_ICON: Record<AppNotification["type"], string> = {
   "chat.group": "👥",
   "chat.message": "💬",
   "chat.mention": "＠",
+  "chat.reply": "🧵",
+  "chat.reaction": "☺",
   "call.started": "📹",
   "event.invite": "📅",
 };
@@ -30,6 +33,8 @@ const TYPE_ACTION: Record<AppNotification["type"], string> = {
   "chat.group": "Open",
   "chat.message": "Reply",
   "chat.mention": "Reply",
+  "chat.reply": "Reply",
+  "chat.reaction": "View",
   "call.started": "Join",
   "event.invite": "View",
 };

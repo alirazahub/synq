@@ -854,6 +854,124 @@ app.post("/api/conversations/:id/read", requireAuth, async (req: AuthedRequest, 
   res.json({ ok: true });
 });
 
+/** Display name for a conversation from one member's point of view. */
+function convLabelFor(conv: Conversation, userId: string): string {
+  if (conv.kind !== "dm") return conv.name;
+  return (
+    Object.entries(conv.memberNames)
+      .filter(([id]) => id !== userId)
+      .map(([, n]) => n)
+      .join(", ") || "Direct message"
+  );
+}
+
+/* All unread: the actual unread messages, grouped per conversation. */
+app.get("/api/me/unread", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const conversations = await store.listConversationsForUser(userId);
+  const reads = await store.getReads(userId);
+  const groups: { convId: string; convName: string; kind: string; messages: DirectMessage[] }[] = [];
+  for (const conv of conversations) {
+    const marker = reads[conv.id] ?? 0;
+    if (conv.lastTs <= marker) continue;
+    const messages = (await store.getMessages(conv.id)).filter(
+      (m) => m.ts > marker && m.authorId !== userId && !m.parentId && !m.deleted
+    );
+    if (messages.length === 0) continue;
+    groups.push({
+      convId: conv.id,
+      convName: convLabelFor(conv, userId),
+      kind: conv.kind,
+      messages: messages.slice(-10),
+    });
+  }
+  groups.sort((a, b) => (b.messages.at(-1)?.ts ?? 0) - (a.messages.at(-1)?.ts ?? 0));
+  res.json({ groups: groups.slice(0, 10) });
+});
+
+/* Threads I'm part of: I started them or replied in them. */
+app.get("/api/me/threads", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const conversations = await store.listConversationsForUser(userId);
+  const threads: {
+    convId: string;
+    convName: string;
+    parent: DirectMessage;
+    replies: DirectMessage[];
+    lastTs: number;
+  }[] = [];
+  for (const conv of conversations) {
+    const messages = await store.getMessages(conv.id);
+    const parents = messages.filter((m) => !m.parentId && (m.replyCount ?? 0) > 0);
+    for (const parent of parents) {
+      const replies = messages.filter((m) => m.parentId === parent.id && !m.deleted);
+      if (replies.length === 0) continue;
+      const involved = parent.authorId === userId || replies.some((r) => r.authorId === userId);
+      if (!involved) continue;
+      threads.push({
+        convId: conv.id,
+        convName: convLabelFor(conv, userId),
+        parent,
+        replies: replies.slice(-3),
+        lastTs: replies.at(-1)!.ts,
+      });
+    }
+  }
+  threads.sort((a, b) => b.lastTs - a.lastTs);
+  res.json({ threads: threads.slice(0, 20) });
+});
+
+/* Mentions of me + reactions to my messages. */
+app.get("/api/me/mentions", requireAuth, async (req: AuthedRequest, res) => {
+  const userId = req.auth!.sub;
+  const me = await store.getUserById(userId);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const needle = `@${me.name.toLowerCase()}`;
+  const conversations = await store.listConversationsForUser(userId);
+  const items: {
+    kind: "mention" | "reaction";
+    convId: string;
+    convName: string;
+    message: DirectMessage;
+    /** for reactions: emoji and who reacted */
+    emoji?: string;
+    by?: string[];
+    ts: number;
+  }[] = [];
+  for (const conv of conversations) {
+    const messages = await store.getMessages(conv.id);
+    for (const m of messages) {
+      if (m.deleted) continue;
+      const label = convLabelFor(conv, userId);
+      if (
+        m.authorId !== userId &&
+        (m.text.toLowerCase().includes(needle) ||
+          m.text.toLowerCase().includes("@channel") ||
+          m.text.toLowerCase().includes("@here"))
+      ) {
+        items.push({ kind: "mention", convId: conv.id, convName: label, message: m, ts: m.ts });
+      }
+      if (m.authorId === userId && m.reactions) {
+        for (const [emoji, ids] of Object.entries(m.reactions)) {
+          const others = ids.filter((id) => id !== userId);
+          if (others.length === 0) continue;
+          items.push({
+            kind: "reaction",
+            convId: conv.id,
+            convName: label,
+            message: m,
+            emoji,
+            by: others.map((id) => conv.memberNames[id] ?? "someone"),
+            ts: m.ts,
+          });
+        }
+      }
+    }
+  }
+  items.sort((a, b) => b.ts - a.ts);
+  res.json({ items: items.slice(0, 25) });
+});
+
 app.get("/api/messages/search", requireAuth, async (req: AuthedRequest, res) => {
   const q = String(req.query.q ?? "").trim().toLowerCase().slice(0, 80);
   if (q.length < 2) return res.json({ results: [] });
@@ -1128,12 +1246,31 @@ io.on("connection", (socket: AppSocket) => {
     }
 
     // @mentions: match member display names, notify even if they're online.
+    // @channel pings every member; @here only the ones currently online.
     const mentioned = new Set<string>();
     if (message.text.includes("@")) {
       const lower = message.text.toLowerCase();
       for (const [id, name] of Object.entries(conv.memberNames)) {
         if (id === state.account.sub) continue;
         if (name && lower.includes(`@${name.toLowerCase()}`)) mentioned.add(id);
+      }
+      if (lower.includes("@channel") || lower.includes("@here")) {
+        const hereOnly = !lower.includes("@channel");
+        for (const id of conv.memberIds) {
+          if (id === state.account.sub) continue;
+          if (hereOnly && !isOnline(id)) continue;
+          mentioned.add(id);
+        }
+      }
+    }
+
+    // Thread participants (parent author + repliers) get a reply notification,
+    // like Slack's "New reply in a thread you're following".
+    const threadFolks = new Set<string>();
+    if (parent) {
+      threadFolks.add(parent.authorId);
+      for (const m of messages) {
+        if (m.parentId === parent.id && !m.deleted) threadFolks.add(m.authorId);
       }
     }
 
@@ -1148,6 +1285,16 @@ io.on("connection", (socket: AppSocket) => {
           "chat.mention",
           `${message.authorName} mentioned you in ${convLabel}`,
           message.text.slice(0, 100),
+          `/messages?c=${conv.id}`
+        );
+        continue;
+      }
+      if (parent && threadFolks.has(memberId)) {
+        void notify(
+          memberId,
+          "chat.reply",
+          `${message.authorName} replied in a thread in ${convLabel}`,
+          (message.text || `📎 ${message.attachment?.name ?? "file"}`).slice(0, 100),
           `/messages?c=${conv.id}`
         );
         continue;
@@ -1335,6 +1482,18 @@ io.on("connection", (socket: AppSocket) => {
         messageId: message.id,
         reactions: message.reactions,
       });
+    }
+    // Notify the author when a reaction is added (not when it's toggled off).
+    const added = message.reactions[parsed.data.emoji]?.includes(uid) === true;
+    if (added && message.authorId !== uid) {
+      const convLabel = conv.kind === "dm" ? "your DM" : `#${conv.name}`;
+      void notify(
+        message.authorId,
+        "chat.reaction",
+        `${state.account.name} reacted ${parsed.data.emoji} to your message in ${convLabel}`,
+        message.text.slice(0, 100) || "📎 your file",
+        `/messages?c=${conv.id}`
+      );
     }
   });
 
