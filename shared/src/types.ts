@@ -49,7 +49,18 @@ export interface OrgPerson {
   email: string;
   role?: OrgRole;
   status?: UserStatus;
+  statusText?: string;
   avatarUrl?: string | null;
+}
+
+/** Live profile change broadcast to the whole org (rename, avatar, status…). */
+export interface OrgProfilePayload {
+  userId: string;
+  name: string;
+  title: string;
+  status: UserStatus;
+  statusText: string;
+  avatarUrl: string | null;
 }
 
 /* ── Scheduled meetings/events (org-scoped) ── */
@@ -350,6 +361,7 @@ export interface ServerToClientEvents {
   "conv:new": (conversation: Conversation) => void;
   /** Someone in the org came online / went offline, or entered/left a meeting. */
   "org:presence": (payload: { userId: string; online: boolean; busy?: boolean }) => void;
+  "org:profile": (payload: OrgProfilePayload) => void;
   /* Call lifecycle & signaling */
   "call:peers": (payload: { convId: string; peers: CallPeerInfo[] }) => void;
   "call:peer-joined": (payload: { convId: string; peer: CallPeerInfo }) => void;

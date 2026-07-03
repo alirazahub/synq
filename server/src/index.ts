@@ -397,13 +397,41 @@ app.patch("/api/me", requireAuth, async (req: AuthedRequest, res) => {
   const p = parsed.data;
   if (p.avatarUrl !== undefined && p.avatarUrl !== null && !p.avatarUrl.startsWith("/uploads/"))
     return res.status(400).json({ error: "Avatar must be an uploaded file" });
+  const renamed = p.name !== undefined && p.name !== user.name;
   if (p.name !== undefined) user.name = p.name;
   if (p.title !== undefined) user.title = p.title;
   if (p.status !== undefined) user.status = p.status;
   if (p.statusText !== undefined) user.statusText = p.statusText;
   if (p.avatarUrl !== undefined) user.avatarUrl = p.avatarUrl;
   await store.updateUser(user);
-  logger.info("profile updated", { userId: user.id });
+  logger.info("profile updated", { userId: user.id, renamed });
+
+  // Conversations and boards snapshot member names — sync them on rename so
+  // DM titles and board avatars don't go stale.
+  if (renamed) {
+    for (const conv of await store.listConversationsForUser(user.id)) {
+      conv.memberNames[user.id] = user.name;
+      await store.saveConversation(conv);
+    }
+    for (const summary of await store.listBoardsForUser(user.id)) {
+      const board = await loadBoard(summary.id);
+      if (!board?.members[user.id]) continue;
+      board.members[user.id]!.name = user.name;
+      await store.saveBoard(board.id, board);
+      io.to(board.id).emit("board:state", board);
+    }
+  }
+
+  // Let everyone in the org refresh this person in their directory live.
+  io.to(`org:${orgOf(user.email)}`).emit("org:profile", {
+    userId: user.id,
+    name: user.name,
+    title: user.title,
+    status: user.status,
+    statusText: user.statusText,
+    avatarUrl: user.avatarUrl,
+  });
+
   // Token embeds the display name — reissue so the UI stays consistent after a rename.
   res.json({ account: toAccount(user), token: signToken({ sub: user.id, name: user.name }) });
 });
@@ -629,6 +657,7 @@ app.get("/api/org/people", requireAuth, async (req: AuthedRequest, res) => {
         email: u.email,
         role: u.role,
         status: u.status,
+        statusText: u.statusText,
         avatarUrl: u.avatarUrl,
         online: isOnline(u.id),
         busy: isBusy(u.id),

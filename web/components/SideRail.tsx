@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AlarmClock, CheckSquare, Info, Settings, ShieldCheck, Video } from "lucide-react";
+import { AlarmClock, CheckSquare, Info, Settings, ShieldCheck, SquareKanban, Video } from "lucide-react";
 import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
 import { useMessageAlerts, type MessageToast } from "../hooks/useMessageAlerts";
@@ -25,6 +25,7 @@ export type RailPage =
   | "calendar"
   | "overview"
   | "board"
+  | "boards"
   | "admin"
   | "settings"
   | "none";
@@ -53,6 +54,13 @@ export function SideRail({
       <div className="rail-items">
         <Link href="/" className={railCls(active === "home")} title="Home">
           <IconHome />
+        </Link>
+        <Link
+          href="/boards"
+          className={railCls(active === "boards" || active === "board")}
+          title="Boards"
+        >
+          <SquareKanban size={19} />
         </Link>
         <Link href="/inbox" className={railCls(active === "inbox")} title="Inbox">
           <IconInbox />

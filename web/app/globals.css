@@ -2234,3 +2234,71 @@ textarea { resize: vertical; }
   color: inherit; font: inherit; text-align: left;
 }
 .admin-user-cell.as-btn:hover strong { text-decoration: underline; }
+
+/* ── Live profile in the chat sidebar ── */
+.ws-me-avatar { display: inline-flex; }
+.ws-me-avatar .assignee-avatar { width: 18px; height: 18px; font-size: 8px; }
+.slack-side .conv-item .side-avatar .assignee-avatar { width: 20px; height: 20px; font-size: 9px; }
+.conv-status-text {
+  margin-left: auto; font-size: 11px; color: var(--sb-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 40%; flex: none;
+}
+.conv-item.unread .conv-status-text { display: none; }
+
+/* Message avatars (now real pictures, clickable) */
+.dm-avatar-btn { flex: none; margin-top: 2px; border-radius: 50%; background: none; }
+.dm-avatar-btn .assignee-avatar { width: 30px; height: 30px; font-size: 11px; }
+
+/* Availability-tinted presence dots (Slack-style) */
+.presence-dot.on.st-away { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.presence-dot.on.st-dnd { background: var(--violet); box-shadow: 0 0 6px var(--violet); }
+.presence-dot.on.st-busy { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+
+/* ═══════════ Boards page ═══════════ */
+.boards-page {
+  display: flex; flex-direction: column; gap: 18px;
+  padding: 20px 24px 40px; max-width: 1080px; width: 100%; margin: 0 auto;
+  overflow-y: auto;
+}
+.boards-search { max-width: 240px; }
+.panel-more { float: right; font-size: 12px; font-weight: 500; letter-spacing: normal; text-transform: none; color: var(--text-dim); text-decoration: none; }
+.panel-more:hover { color: var(--live); }
+.boards-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px;
+}
+.board-tile {
+  display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px; text-decoration: none; color: var(--text); min-height: 110px;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.board-tile:hover { border-color: var(--live); transform: translateY(-2px); }
+.board-tile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.board-tile-name { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.board-tile-meta {
+  display: flex; align-items: center; gap: 10px; margin-top: auto;
+  font-size: 12px; color: var(--text-dim);
+}
+.board-tile-overdue { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); font-weight: 600; }
+.board-tile-bar {
+  height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden;
+}
+.board-tile-bar span { display: block; height: 100%; border-radius: 999px; background: var(--live); }
+.board-tile.new {
+  align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  border-style: dashed; background: none; color: var(--text-dim); font: inherit; font-size: 13px;
+}
+.board-tile.new:hover { color: var(--live); }
+.boards-join { display: flex; align-items: center; gap: 10px; }
+.boards-join .muted-note { margin: 0; }
+.boards-join input {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 10px; font-size: 12.5px; color: var(--text); width: 200px;
+}
+.boards-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 60px 20px; color: var(--text-dim); text-align: center;
+}
+.boards-empty h2 { margin: 0; color: var(--text); font-size: 18px; }
+.boards-empty .btn-primary { display: inline-flex; align-items: center; gap: 6px; }

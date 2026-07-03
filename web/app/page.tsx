@@ -347,14 +347,17 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
           </section>
 
           <section className="panel">
-            <h2><ClipboardList size={15} /> My boards</h2>
+            <h2>
+              <ClipboardList size={15} /> My boards
+              <Link className="panel-more" href="/boards">View all →</Link>
+            </h2>
             {boards === null ? (
               <p className="muted-note">Loading…</p>
             ) : boards.length === 0 ? (
               <p className="muted-note">No boards yet — create one on the right.</p>
             ) : (
               <ul className="recent-list">
-                {boards.map((b) => (
+                {boards.slice(0, 6).map((b) => (
                   <li key={b.id}>
                     <Link href={`/board/${b.id}`}>
                       <span className="recent-name">{b.name}</span>
@@ -364,6 +367,9 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                 ))}
               </ul>
             )}
+            <Link className="muted-note schedule-more" href="/boards">
+              All boards →
+            </Link>
             <JoinById />
           </section>
 

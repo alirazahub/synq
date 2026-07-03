@@ -51,7 +51,7 @@ export function AccountMenu({
             </div>
           </div>
           <div className="account-links">
-            <Link href="/"><ClipboardList size={14} /> My boards</Link>
+            <Link href="/boards"><ClipboardList size={14} /> My boards</Link>
             <Link href="/messages"><MessageSquare size={14} /> Messages</Link>
             <Link href="/settings"><Settings size={14} /> Settings</Link>
             {account.role === "superadmin" && (

@@ -13,6 +13,7 @@ import { clockTime, colorForId, initials } from "../../lib/format";
 import { renderMessage } from "../../lib/message-format";
 import { notifyUnreadRefresh, setActiveConv } from "../../lib/chat-alerts";
 import { ProfileCard } from "../../components/ProfileCard";
+import { Avatar } from "../../components/Avatar";
 import {
   AtSign,
   Bold,
@@ -418,6 +419,30 @@ export default function MessagesPage() {
         )
       );
     };
+    const onProfile = (p: {
+      userId: string;
+      name: string;
+      title: string;
+      status: PersonWithPresence["status"];
+      statusText: string;
+      avatarUrl: string | null;
+    }) => {
+      setPeople((cur) =>
+        cur.map((x) =>
+          x.id === p.userId
+            ? { ...x, name: p.name, status: p.status, statusText: p.statusText, avatarUrl: p.avatarUrl }
+            : x
+        )
+      );
+      // Conversations snapshot names — patch the local copies so DM titles follow.
+      setConvs((cur) =>
+        cur.map((c) =>
+          c.memberIds.includes(p.userId)
+            ? { ...c, memberNames: { ...c.memberNames, [p.userId]: p.name } }
+            : c
+        )
+      );
+    };
 
     socket.on("dm:new", onDm);
     socket.on("dm:update", onUpdate);
@@ -425,6 +450,7 @@ export default function MessagesPage() {
     socket.on("dm:react", onReact);
     socket.on("dm:typing", onTyping);
     socket.on("org:presence", onPresence);
+    socket.on("org:profile", onProfile);
     return () => {
       socket.off("dm:new", onDm);
       socket.off("dm:update", onUpdate);
@@ -432,6 +458,7 @@ export default function MessagesPage() {
       socket.off("dm:react", onReact);
       socket.off("dm:typing", onTyping);
       socket.off("org:presence", onPresence);
+      socket.off("org:profile", onProfile);
     };
   }, [account, markRead]);
 
@@ -783,18 +810,52 @@ export default function MessagesPage() {
     [activeId]
   );
 
+  const personOf = (id: string) => people.find((p) => p.id === id);
+
+  /** Freshest display name we know: my account > live directory > conversation snapshot. */
+  const nameOf = (id: string, fallback?: string) =>
+    id === account?.id ? account.name : (personOf(id)?.name ?? fallback ?? "someone");
+
+  const avatarOf = (id: string) =>
+    id === account?.id ? account.avatarUrl : (personOf(id)?.avatarUrl ?? null);
+
   const convTitle = (c: Conversation) =>
     c.kind === "dm"
-      ? (c.memberIds.filter((id) => id !== account?.id).map((id) => c.memberNames[id])[0] ??
-        "Direct message")
+      ? (c.memberIds
+          .filter((id) => id !== account?.id)
+          .map((id) => nameOf(id, c.memberNames[id]))[0] ?? "Direct message")
       : c.name;
 
   const dmPeer = (c: Conversation) => c.memberIds.find((id) => id !== account?.id) ?? c.id;
-  const isPersonOnline = (id: string) => people.find((p) => p.id === id)?.online === true;
-  const isPersonBusy = (id: string) => people.find((p) => p.id === id)?.busy === true;
-  /** Presence dot class: busy (in a meeting) wins over plain online. */
-  const dotCls = (id: string) =>
-    isPersonBusy(id) ? "presence-dot busy" : isPersonOnline(id) ? "presence-dot on" : "presence-dot";
+  const isPersonOnline = (id: string) => personOf(id)?.online === true;
+  const isPersonBusy = (id: string) => personOf(id)?.busy === true;
+  /** Presence dot class: in-a-meeting wins, then the user's chosen availability. */
+  const dotCls = (id: string) => {
+    if (isPersonBusy(id)) return "presence-dot busy";
+    if (!isPersonOnline(id)) return "presence-dot";
+    const status = personOf(id)?.status ?? "active";
+    return status === "active" ? "presence-dot on" : `presence-dot on st-${status}`;
+  };
+
+  const STATUS_WORD: Record<string, string> = {
+    active: "Active",
+    away: "Away",
+    busy: "Busy",
+    dnd: "Do not disturb",
+  };
+
+  /** Slack-style hover text: availability + custom status message. */
+  const personTip = (id: string) => {
+    if (id === account?.id) return `${account.name} (you)`;
+    const p = personOf(id);
+    if (!p) return nameOf(id);
+    const availability = p.busy
+      ? "In a meeting"
+      : p.online
+        ? STATUS_WORD[p.status ?? "active"]
+        : "Offline";
+    return `${p.name} · ${availability}${p.statusText ? ` — ${p.statusText}` : ""}`;
+  };
 
   const memberNamesOf = active ? Object.values(active.memberNames) : [];
   const typerNames = Object.values(typers);
@@ -843,13 +904,16 @@ export default function MessagesPage() {
           <span className="dm-hover-time">{clockTime(m.ts)}</span>
         ) : (
           <button
-            className="assignee-avatar dm-avatar avatar-btn"
-            style={{ background: colorForId(m.authorId) }}
+            className="avatar-btn dm-avatar-btn"
             onClick={() => setProfileFor(m.authorId)}
-            title={`View ${m.authorName}'s profile`}
-            aria-label={`View ${m.authorName}'s profile`}
+            title={personTip(m.authorId)}
+            aria-label={`View ${nameOf(m.authorId, m.authorName)}'s profile`}
           >
-            {initials(m.authorName)}
+            <Avatar
+              id={m.authorId}
+              name={nameOf(m.authorId, m.authorName)}
+              avatarUrl={avatarOf(m.authorId)}
+            />
           </button>
         )}
         <div className="dm-bubble">
@@ -858,9 +922,9 @@ export default function MessagesPage() {
               <button
                 className="dm-author author-btn"
                 onClick={() => setProfileFor(m.authorId)}
-                title="View profile"
+                title={personTip(m.authorId)}
               >
-                {mine ? "You" : m.authorName}
+                {mine ? "You" : nameOf(m.authorId, m.authorName)}
               </button>
               <span className="dm-time">{clockTime(m.ts)}</span>
             </span>
@@ -1048,18 +1112,20 @@ export default function MessagesPage() {
         <button
           className={`conv-item${c.kind === "channel" ? " channel" : ""}${isActive ? " active" : ""}${unread[c.id] ? " unread" : ""}`}
           onClick={() => openConv(c.id)}
+          title={c.kind === "dm" ? personTip(dmPeer(c)) : undefined}
         >
           {c.kind === "dm" ? (
-            <span className="presence-wrap">
-              <span className="assignee-avatar sm" style={{ background: colorForId(dmPeer(c)) }}>
-                {initials(convTitle(c))}
-              </span>
+            <span className="presence-wrap side-avatar">
+              <Avatar id={dmPeer(c)} name={convTitle(c)} avatarUrl={avatarOf(dmPeer(c))} />
               <span className={dotCls(dmPeer(c))} />
             </span>
           ) : (
             <span className="channel-hash">{c.kind === "channel" ? "#" : <Users size={13} />}</span>
           )}
           <span className="conv-name">{convTitle(c)}</span>
+          {c.kind === "dm" && personOf(dmPeer(c))?.statusText && (
+            <span className="conv-status-text">{personOf(dmPeer(c))!.statusText}</span>
+          )}
           {(unread[c.id] ?? 0) > 0 && <span className="unread-badge">{unread[c.id]}</span>}
         </button>
       </li>
@@ -1074,7 +1140,13 @@ export default function MessagesPage() {
           <div className="ws-head">
             <div className="ws-id">
               <strong className="ws-name">{org ? org.split(".")[0] : "…"}</strong>
-              <span className="ws-me">
+              <span
+                className="ws-me"
+                title={account.statusText ? `You — ${account.statusText}` : "You"}
+              >
+                <span className="ws-me-avatar">
+                  <Avatar id={account.id} name={account.name} avatarUrl={account.avatarUrl} />
+                </span>
                 <span className="presence-dot on inline" /> {account.name}
               </span>
             </div>
@@ -1322,18 +1394,19 @@ export default function MessagesPage() {
                         openDm(p.id);
                         setPeopleOpen(false);
                       }}
-                      title={p.email}
+                      title={personTip(p.id)}
                     >
                       <span className="presence-wrap">
-                        <span className="assignee-avatar" style={{ background: colorForId(p.id) }}>
-                          {initials(p.name)}
-                        </span>
+                        <Avatar id={p.id} name={p.name} avatarUrl={p.avatarUrl} />
                         <span className={dotCls(p.id)} />
                       </span>
                       <span className="conv-text">
                         <span className="conv-name">{p.name}</span>
                         <span className="conv-preview">
-                          {p.busy ? "In a meeting" : p.online ? "Active now" : p.email}
+                          {p.busy
+                            ? "In a meeting"
+                            : p.statusText ||
+                              (p.online ? STATUS_WORD[p.status ?? "active"] : p.email)}
                         </span>
                       </span>
                       <span className="conv-msg-cta">Message</span>
@@ -1602,18 +1675,20 @@ export default function MessagesPage() {
                               <button
                                 className="member-row-btn"
                                 onClick={() => setProfileFor(id)}
-                                title={`View ${active.memberNames[id] ?? "someone"}'s profile`}
+                                title={personTip(id)}
                               >
                                 <span className="presence-wrap">
-                                  <span className="assignee-avatar sm" style={{ background: colorForId(id) }}>
-                                    {initials(active.memberNames[id] ?? "?")}
-                                  </span>
+                                  <Avatar
+                                    id={id}
+                                    name={nameOf(id, active.memberNames[id])}
+                                    avatarUrl={avatarOf(id)}
+                                  />
                                   <span
                                     className={id === account.id ? "presence-dot on" : dotCls(id)}
                                   />
                                 </span>
                                 <span>
-                                  {active.memberNames[id] ?? "someone"}
+                                  {nameOf(id, active.memberNames[id])}
                                   {id === account.id ? " (you)" : ""}
                                 </span>
                               </button>
