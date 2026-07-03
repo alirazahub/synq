@@ -87,6 +87,9 @@ import {
 import * as ops from "./board-ops.js";
 
 const app = express();
+// Behind Render/other PaaS proxies req.ip must come from X-Forwarded-For,
+// otherwise every client shares the proxy's IP and rate limits collide.
+app.set("trust proxy", 1);
 app.use(cors({ origin: config.corsOrigins }));
 
 // Shared files & images live on disk next to the server process.

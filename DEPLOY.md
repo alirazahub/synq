@@ -1,0 +1,122 @@
+# Deploying Synq for free
+
+The whole system runs on three free tiers — no credit card needed for any of them:
+
+| Piece                          | Host                  | Free tier                                    |
+| ------------------------------ | --------------------- | -------------------------------------------- |
+| Web app (Next.js)              | **Vercel**            | Unlimited hobby deploys                      |
+| API + Socket.io + WebRTC relay | **Render**            | 1 free web service (750 h/month)             |
+| PostgreSQL                     | **Neon**              | 0.5 GB storage, never expires                |
+| Redis                          | *not needed*          | Only used for multi-instance scaling — skipped |
+
+Deploy in this order: **Neon → Render → Vercel**, because each step needs a value
+from the previous one.
+
+---
+
+## 1. Database — Neon (5 min)
+
+1. Sign up at [neon.tech](https://neon.tech) (GitHub login works).
+2. Create a project — name it `synq`, pick the region closest to you.
+3. On the project dashboard click **Connect** and copy the **pooled connection
+   string**. It looks like:
+
+   ```
+   postgresql://neondb_owner:xxxx@ep-xxxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require
+   ```
+
+Keep it handy — that's your `DATABASE_URL`. The server creates all tables
+automatically on first boot, so no migration step is needed.
+
+---
+
+## 2. API server — Render (10 min)
+
+1. Sign up at [render.com](https://render.com) with your GitHub account.
+2. **New → Blueprint** and select the `alirazahub/liveboard` repo. Render reads
+   `render.yaml` from the repo root and pre-fills everything (free plan, health
+   check, start command).
+3. When prompted for environment variables:
+   - `DATABASE_URL` → paste the Neon connection string from step 1.
+   - `CORS_ORIGINS` → put `http://localhost:3000` for now; you'll replace it
+     with the Vercel URL in step 4.
+   - `JWT_SECRET` is generated automatically by Render.
+4. Click **Apply** and wait for the first deploy (~2–3 min).
+5. Copy the service URL, e.g. `https://synq-server.onrender.com`, and verify
+   `https://synq-server.onrender.com/health` returns `{"status":"ok",...}`.
+
+---
+
+## 3. Web app — Vercel (5 min)
+
+1. Sign up at [vercel.com](https://vercel.com) with GitHub.
+2. **Add New → Project** and import `alirazahub/liveboard`.
+3. In the import screen:
+   - **Root Directory** → set to `web` (Vercel detects the npm workspace and
+     installs from the repo root automatically).
+   - **Framework Preset** → Next.js (auto-detected).
+   - **Environment Variables** → add:
+
+     | Name                     | Value                                      |
+     | ------------------------ | ------------------------------------------ |
+     | `NEXT_PUBLIC_SOCKET_URL` | `https://synq-server.onrender.com` (from step 2, **no trailing slash**) |
+
+4. Click **Deploy**. You'll get a URL like `https://synq-liveboard.vercel.app`.
+
+---
+
+## 4. Connect the two (2 min)
+
+Back in Render → your service → **Environment**:
+
+- Set `CORS_ORIGINS` to your Vercel URL, e.g.
+  `https://synq-liveboard.vercel.app`
+  (comma-separate if you want to keep localhost too:
+  `https://synq-liveboard.vercel.app,http://localhost:3000`).
+
+Save — Render redeploys automatically. Once it's live, open the Vercel URL,
+register an account, and everything (boards, chat, meetings, notifications)
+works end to end.
+
+---
+
+## 5. Optional — seed demo data into production
+
+The seed scripts respect `DATABASE_URL`, so you can populate Neon from your
+machine:
+
+```powershell
+$env:DATABASE_URL = "<your neon connection string>"
+npm run seed -w liveboard-server        # core users + boards
+npm run seed:more -w liveboard-server   # extra acme.dev data
+```
+
+All seeded accounts use the password `password123`.
+
+---
+
+## Free-tier caveats (worth knowing)
+
+- **Cold starts.** Render's free service spins down after ~15 minutes of no
+  traffic; the next request takes ~50 s to wake it. Fine for demos and
+  portfolio reviews. A free [cron-job.org](https://cron-job.org) ping to
+  `/health` every 10 minutes keeps it warm during the day.
+- **Uploaded avatars are ephemeral.** Render's free disk is wiped on every
+  deploy/restart, so profile pictures uploaded to `server/uploads/` disappear
+  after a redeploy. Everything else (boards, messages, users) lives in Neon and
+  persists. If this ever matters, move uploads to Cloudinary's free tier.
+- **One server instance.** Redis is only needed to fan out Socket.io events
+  across multiple instances; a single free instance doesn't need it, so
+  `REDIS_URL` stays unset.
+- **Neon auto-suspend.** The free database sleeps when idle and wakes in
+  ~500 ms on the next query — you won't notice.
+
+## Updating the deployment
+
+Both hosts auto-deploy on push:
+
+```powershell
+git push origin main
+```
+
+Vercel rebuilds the web app and Render redeploys the server — nothing else to do.

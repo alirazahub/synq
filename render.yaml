@@ -1,0 +1,20 @@
+# Render Blueprint — deploys the Socket.io/Express API on the free plan.
+# Import at https://dashboard.render.com → New → Blueprint (point it at this repo).
+services:
+  - type: web
+    name: synq-server
+    runtime: node
+    plan: free
+    region: frankfurt # pick the region closest to you
+    buildCommand: npm ci
+    startCommand: npm run start -w liveboard-server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true # Render generates a strong random secret
+      - key: CORS_ORIGINS
+        sync: false # set this to your Vercel URL after the web deploy
+      - key: DATABASE_URL
+        sync: false # paste your Neon connection string

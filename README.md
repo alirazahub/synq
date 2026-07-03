@@ -149,8 +149,9 @@ All real-time traffic runs over typed Socket.io events — see `shared/src/types
 
 ## Deploy
 
-1. **Server → Railway/Fly/Render:** build with `docker build -f server/Dockerfile .` from the repo root. Add `JWT_SECRET` (required in production), `REDIS_URL`, `DATABASE_URL`, and `CORS_ORIGINS=https://your-app.vercel.app`.
-2. **Web → Vercel:** root directory `web/`, env `NEXT_PUBLIC_SOCKET_URL=https://your-server-url`.
+The full system deploys for free on Vercel (web) + Render (server, via the
+`render.yaml` blueprint) + Neon (Postgres). Step-by-step instructions live in
+[DEPLOY.md](./DEPLOY.md).
 
 ## Test it
 
