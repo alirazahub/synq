@@ -254,6 +254,12 @@ export const callJoinSchema = z.object({
   convId: z.string().min(1).max(64),
 });
 
+export const meetingCreateSchema = z.object({
+  title: z.string().trim().max(80).optional().default(""),
+  /** teammates to notify with a join link */
+  inviteIds: z.array(z.string().min(1).max(64)).max(20).optional().default([]),
+});
+
 export const callSignalSchema = z.object({
   convId: z.string().min(1).max(64),
   to: z.string().min(1).max(64),
@@ -261,5 +267,12 @@ export const callSignalSchema = z.object({
     z.object({ kind: z.literal("offer"), sdp: z.string().max(100_000) }),
     z.object({ kind: z.literal("answer"), sdp: z.string().max(100_000) }),
     z.object({ kind: z.literal("ice"), candidate: z.unknown() }),
+    z.object({
+      kind: z.literal("state"),
+      micOn: z.boolean(),
+      camOn: z.boolean(),
+      screenOn: z.boolean(),
+      handUp: z.boolean().optional(),
+    }),
   ]),
 });

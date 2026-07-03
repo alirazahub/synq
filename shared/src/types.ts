@@ -46,11 +46,24 @@ export interface OrgEvent {
   /** userIds invited, always including the creator */
   participantIds: string[];
   participantNames: Record<string, string>;
-  /** conversation whose call hosts the meeting; null = no call room */
+  /** conversation for the event's chat thread; null = no thread */
   conversationId: string | null;
+  /** meeting room code — join at /meet/<code>; null for legacy events */
+  meetingCode?: string | null;
   /** epoch ms */
   startTs: number;
   durationMin: number;
+  createdAt: number;
+}
+
+/** A standalone video meeting room (Google Meet-style), org-scoped. */
+export interface Meeting {
+  /** join code, e.g. "fkp-qhxa-dzt" — also the room id */
+  code: string;
+  title: string;
+  org: string;
+  createdBy: string;
+  createdByName: string;
   createdAt: number;
 }
 
@@ -145,7 +158,9 @@ export interface CallPeerInfo {
 export type CallSignalData =
   | { kind: "offer"; sdp: string }
   | { kind: "answer"; sdp: string }
-  | { kind: "ice"; candidate?: unknown };
+  | { kind: "ice"; candidate?: unknown }
+  /** AV status so peers can render avatars / mute badges / share highlight */
+  | { kind: "state"; micOn: boolean; camOn: boolean; screenOn: boolean; handUp?: boolean };
 
 export interface BoardMember {
   name: string;
@@ -298,8 +313,8 @@ export interface ServerToClientEvents {
   "dm:update": (message: DirectMessage) => void;
   "dm:typing": (payload: { convId: string; userId: string; name: string }) => void;
   "conv:new": (conversation: Conversation) => void;
-  /** Someone in the org came online / went offline. */
-  "org:presence": (payload: { userId: string; online: boolean }) => void;
+  /** Someone in the org came online / went offline, or entered/left a meeting. */
+  "org:presence": (payload: { userId: string; online: boolean; busy?: boolean }) => void;
   /* Call lifecycle & signaling */
   "call:peers": (payload: { convId: string; peers: CallPeerInfo[] }) => void;
   "call:peer-joined": (payload: { convId: string; peer: CallPeerInfo }) => void;

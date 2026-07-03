@@ -41,6 +41,7 @@ import {
   inviteCreateSchema,
   linkAccessSchema,
   loginSchema,
+  meetingCreateSchema,
   memberRemoveSchema,
   memberSetRoleSchema,
   orgOf,
@@ -54,6 +55,7 @@ import {
   type ClientToServerEvents,
   type Conversation,
   type DirectMessage,
+  type Meeting,
   type NotificationType,
   type OrgEvent,
   type ServerToClientEvents,
@@ -122,6 +124,59 @@ const userOrgCache = new Map<string, string>(); // userId -> org domain
 
 export function isOnline(userId: string): boolean {
   return (onlineCounts.get(userId) ?? 0) > 0;
+}
+
+// "In a meeting" presence: userId -> number of active call joins.
+const busyCounts = new Map<string, number>();
+
+export function isBusy(userId: string): boolean {
+  return (busyCounts.get(userId) ?? 0) > 0;
+}
+
+function trackBusy(userId: string, delta: 1 | -1): void {
+  const next = Math.max(0, (busyCounts.get(userId) ?? 0) + delta);
+  if (next === 0) busyCounts.delete(userId);
+  else busyCounts.set(userId, next);
+  const flipped = (delta === 1 && next === 1) || (delta === -1 && next === 0);
+  if (!flipped) return;
+  const org = userOrgCache.get(userId);
+  if (org)
+    io.to(`org:${org}`).emit("org:presence", { userId, online: isOnline(userId), busy: next > 0 });
+}
+
+// Standalone meeting rooms (Google Meet-style): join by code at /meet/<code>.
+// Ephemeral by design — codes expire when the server restarts, like demo Meet links.
+const meetings = new Map<string, Meeting>();
+const MEETING_CODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz";
+
+function newMeetingCode(): string {
+  const part = (n: number) =>
+    Array.from(
+      { length: n },
+      () => MEETING_CODE_ALPHABET[Math.floor(Math.random() * MEETING_CODE_ALPHABET.length)]
+    ).join("");
+  let code: string;
+  do {
+    code = `${part(3)}-${part(4)}-${part(3)}`;
+  } while (meetings.has(code));
+  return code;
+}
+
+function createMeeting(title: string, creator: { id: string; name: string }, org: string): Meeting {
+  const meeting: Meeting = {
+    code: newMeetingCode(),
+    title: title || "Meeting",
+    org,
+    createdBy: creator.id,
+    createdByName: creator.name,
+    createdAt: Date.now(),
+  };
+  meetings.set(meeting.code, meeting);
+  if (meetings.size > 500) {
+    const oldest = meetings.keys().next().value;
+    if (oldest) meetings.delete(oldest);
+  }
+  return meeting;
 }
 
 // Rate limits: mutations are cheap but not free; cursors are high-frequency by design.
@@ -403,8 +458,46 @@ app.get("/api/org/people", requireAuth, async (req: AuthedRequest, res) => {
     org,
     people: users
       .filter((u) => u.id !== me.id)
-      .map((u) => ({ id: u.id, name: u.name, email: u.email, online: isOnline(u.id) })),
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        online: isOnline(u.id),
+        busy: isBusy(u.id),
+      })),
   });
+});
+
+/* ─── REST: standalone meetings (Google Meet-style rooms) ── */
+
+app.post("/api/meetings", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const parsed = meetingCreateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
+  const org = orgOf(me.email);
+  const meeting = createMeeting(parsed.data.title, { id: me.id, name: me.name }, org);
+
+  // Invitees get a notification with the join link (same-org only).
+  for (const id of new Set(parsed.data.inviteIds)) {
+    if (id === me.id) continue;
+    const u = await store.getUserById(id);
+    if (!u || orgOf(u.email) !== org) continue;
+    void notify(
+      u.id,
+      "call.started",
+      `${me.name} invited you to "${meeting.title}"`,
+      "Click to join the meeting",
+      `/meet/${meeting.code}`
+    );
+  }
+  res.status(201).json({ meeting });
+});
+
+app.get("/api/meetings/:code", requireAuth, (req: AuthedRequest, res) => {
+  const meeting = meetings.get(String(req.params.code ?? "").toLowerCase().trim());
+  if (!meeting) return res.status(404).json({ error: "Meeting not found — check the code" });
+  res.json({ meeting, participants: calls.get(meeting.code)?.size ?? 0 });
 });
 
 /* ─── REST: notifications ──────────────────────────────── */
@@ -481,7 +574,7 @@ app.post("/api/events", requireAuth, async (req: AuthedRequest, res) => {
     if (orgOf(u.email) !== org)
       return res.status(403).json({ error: `${u.name} is outside your organization (@${org})` });
   }
-  let conversationId = parsed.data.conversationId ?? null;
+  const conversationId = parsed.data.conversationId ?? null;
   if (conversationId) {
     const conv = await store.getConversation(conversationId);
     if (!conv || !conv.memberIds.includes(me.id))
@@ -490,26 +583,9 @@ app.post("/api/events", requireAuth, async (req: AuthedRequest, res) => {
 
   const participants = [me, ...(others as NonNullable<(typeof others)[number]>[])];
 
-  // Meetings with attendees get a call room: a group conversation named
-  // after the meeting, so "Join call" works from Today/Calendar/Inbox.
-  if (!conversationId && participants.length >= 2) {
-    const conv: Conversation = {
-      id: newId("cv", 12),
-      kind: "group",
-      name: parsed.data.title.slice(0, 60),
-      topic: "",
-      org,
-      memberIds: participants.map((p) => p.id),
-      memberNames: Object.fromEntries(participants.map((p) => [p.id, p.name])),
-      createdBy: me.id,
-      createdAt: Date.now(),
-      lastTs: Date.now(),
-      lastPreview: "",
-    };
-    await store.saveConversation(conv);
-    conversationId = conv.id;
-    for (const u of others) io.to(`user:${u!.id}`).emit("conv:new", conv);
-  }
+  // Every scheduled event gets a meeting room, joinable at /meet/<code>.
+  // No group conversation is created — meetings live at /meet, not in chat.
+  const meeting = createMeeting(parsed.data.title, { id: me.id, name: me.name }, org);
 
   const event: OrgEvent = {
     id: newId("ev", 12),
@@ -520,6 +596,7 @@ app.post("/api/events", requireAuth, async (req: AuthedRequest, res) => {
     participantIds: participants.map((p) => p.id),
     participantNames: Object.fromEntries(participants.map((p) => [p.id, p.name])),
     conversationId,
+    meetingCode: meeting.code,
     startTs: parsed.data.startTs,
     durationMin: parsed.data.durationMin,
     createdAt: Date.now(),
@@ -1396,32 +1473,43 @@ io.on("connection", (socket: AppSocket) => {
     joinedCalls.delete(convId);
     for (const peerId of room.keys())
       io.to(peerId).emit("call:peer-left", { convId, id: socket.id });
-    void broadcastCallCount(convId);
+    if (state.account) trackBusy(state.account.sub, -1);
+    if (!meetings.has(convId)) void broadcastCallCount(convId);
   }
 
   socket.on("call:join", async (raw) => {
     if (!state.account) return emitError(socket, "auth", "Sign in to join calls");
     const parsed = callJoinSchema.safeParse(raw);
     if (!parsed.success) return emitError(socket, "invalid", "Invalid call payload");
-    const conv = await store.getConversation(parsed.data.convId);
-    if (!conv || !conv.memberIds.includes(state.account.sub))
-      return emitError(socket, "not_found", "Conversation not found");
 
-    if (!calls.has(conv.id)) calls.set(conv.id, new Map());
-    const room = calls.get(conv.id)!;
-    if (room.size >= 8) return emitError(socket, "limit", "Calls support up to 8 people");
+    // The room is either a standalone meeting (join by code — anyone signed
+    // in with the link may enter, like Google Meet) or a conversation call.
+    const roomId = parsed.data.convId;
+    const meeting = meetings.get(roomId);
+    let conv: Conversation | null = null;
+    if (!meeting) {
+      conv = (await store.getConversation(roomId)) ?? null;
+      if (!conv || !conv.memberIds.includes(state.account.sub))
+        return emitError(socket, "not_found", "Meeting or conversation not found");
+    }
+
+    if (!calls.has(roomId)) calls.set(roomId, new Map());
+    const room = calls.get(roomId)!;
+    const cap = meeting ? 12 : 8;
+    if (room.size >= cap) return emitError(socket, "limit", `Calls support up to ${cap} people`);
     const me: CallPeerInfo = { id: socket.id, userId: state.account.sub, name: state.account.name };
     const isFirst = room.size === 0;
     const existing = [...room.values()];
     room.set(socket.id, me);
-    joinedCalls.add(conv.id);
+    joinedCalls.add(roomId);
+    trackBusy(state.account.sub, 1);
 
     // Joiner gets the current roster and will send WebRTC offers to each peer.
-    socket.emit("call:peers", { convId: conv.id, peers: existing });
+    socket.emit("call:peers", { convId: roomId, peers: existing });
     for (const peer of existing)
-      io.to(peer.id).emit("call:peer-joined", { convId: conv.id, peer: me });
+      io.to(peer.id).emit("call:peer-joined", { convId: roomId, peer: me });
 
-    if (isFirst) {
+    if (isFirst && conv) {
       const label = conv.kind === "group" ? `"${conv.name}"` : "your chat";
       for (const memberId of conv.memberIds) {
         if (memberId === state.account.sub) continue;
@@ -1434,7 +1522,7 @@ io.on("connection", (socket: AppSocket) => {
         );
       }
     }
-    void broadcastCallCount(conv.id);
+    if (conv) void broadcastCallCount(roomId);
   });
 
   socket.on("call:leave", (raw) => {
