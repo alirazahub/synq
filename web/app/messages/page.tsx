@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Conversation, DirectMessage, OrgPerson } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
@@ -975,9 +976,9 @@ export default function MessagesPage() {
     return (
       <div className="home">
         <header className="topbar">
-          <a href="/" className="wordmark">
+          <Link href="/" className="wordmark">
             live<span className="dot">•</span>board
-          </a>
+          </Link>
           <ThemeToggle />
         </header>
         <main className="auth-main">
@@ -986,9 +987,9 @@ export default function MessagesPage() {
             <p className="muted-note">
               Sign in to message people in your organization and create channels.
             </p>
-            <a className="btn-primary" style={{ textAlign: "center", marginTop: 16 }} href="/login?next=/messages">
+            <Link className="btn-primary" style={{ textAlign: "center", marginTop: 16 }} href="/login?next=/messages">
               Sign in
-            </a>
+            </Link>
           </div>
         </main>
       </div>

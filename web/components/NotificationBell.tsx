@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AtSign,
@@ -67,21 +68,21 @@ export function NotificationBell() {
             <ul className="bell-list">
               {items.slice(0, 12).map((n) => (
                 <li key={n.id}>
-                  <a href={n.link} className={n.read ? "bell-item" : "bell-item unread"}>
+                  <Link href={n.link} className={n.read ? "bell-item" : "bell-item unread"}>
                     <span className="bell-icon">{TYPE_ICONS[n.type] ?? "•"}</span>
                     <span className="bell-text">
                       <span className="bell-title">{n.title}</span>
                       <span className="bell-body">{n.body}</span>
                     </span>
                     <span className="bell-time">{timeAgo(n.ts)}</span>
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
-          <a href="/inbox" className="bell-all">
+          <Link href="/inbox" className="bell-all">
             View all in Inbox →
-          </a>
+          </Link>
         </div>
       )}
     </div>

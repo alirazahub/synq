@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card, CardPriority } from "@liveboard/shared";
 import { useBoard } from "../hooks/useBoard";
@@ -233,9 +234,9 @@ export function BoardView({ boardId }: { boardId: string }) {
     return (
       <div className="home">
         <header className="topbar">
-          <a href="/" className="wordmark">
+          <Link href="/" className="wordmark">
             live<span className="dot">•</span>board
-          </a>
+          </Link>
           <ThemeToggle />
         </header>
         <main className="auth-main">
@@ -246,17 +247,17 @@ export function BoardView({ boardId }: { boardId: string }) {
             <p className="muted-note">{accessDenied.message}</p>
             <div className="stack" style={{ marginTop: 16 }}>
               {!account && (
-                <a
+                <Link
                   className="btn-primary"
                   style={{ textAlign: "center" }}
                   href={`/login?next=/board/${boardId}`}
                 >
                   Sign in
-                </a>
+                </Link>
               )}
-              <a className="btn-secondary" style={{ textAlign: "center" }} href="/">
+              <Link className="btn-secondary" style={{ textAlign: "center" }} href="/">
                 Back to home
-              </a>
+              </Link>
             </div>
             {account && accessDenied.code !== "not_found" && (
               <p className="muted-note">
@@ -273,9 +274,9 @@ export function BoardView({ boardId }: { boardId: string }) {
     <div className="board-page">
       <header className="topbar">
         <div className="topbar-left">
-          <a href="/" className="wordmark" title="All boards">
+          <Link href="/" className="wordmark" title="All boards">
             live<span className="dot">•</span>board
-          </a>
+          </Link>
           <span className="crumb-sep">/</span>
           {editingName && canEdit ? (
             <input
@@ -362,9 +363,9 @@ export function BoardView({ boardId }: { boardId: string }) {
           {account ? (
             <AccountMenu account={account} onLogout={logout} />
           ) : (
-            <a className="btn-secondary sm" href={`/login?next=/board/${boardId}`}>
+            <Link className="btn-secondary sm" href={`/login?next=/board/${boardId}`}>
               Sign in
-            </a>
+            </Link>
           )}
         </div>
       </header>

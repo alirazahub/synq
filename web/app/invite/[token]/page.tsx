@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { SOCKET_URL } from "../../../lib/socket";
@@ -52,9 +53,9 @@ export default function InvitePage() {
   return (
     <div className="home">
       <header className="topbar">
-        <a href="/" className="wordmark">
+        <Link href="/" className="wordmark">
           live<span className="dot">•</span>board
-        </a>
+        </Link>
         <ThemeToggle />
       </header>
       <main className="auth-main">
@@ -75,9 +76,9 @@ export default function InvitePage() {
                 <button className="btn-primary" onClick={accept} disabled={joining}>
                   {joining ? "Joining…" : "Accept invite"}
                 </button>
-                <a className="btn-secondary" style={{ textAlign: "center" }} href="/">
+                <Link className="btn-secondary" style={{ textAlign: "center" }} href="/">
                   Not now
-                </a>
+                </Link>
               </div>
             </>
           )}
@@ -85,9 +86,9 @@ export default function InvitePage() {
             <>
               <h2>Invite problem</h2>
               <p className="form-error">{status.message}</p>
-              <a className="btn-secondary" style={{ textAlign: "center", marginTop: 12 }} href="/">
+              <Link className="btn-secondary" style={{ textAlign: "center", marginTop: 12 }} href="/">
                 Back to home
-              </a>
+              </Link>
             </>
           )}
         </div>

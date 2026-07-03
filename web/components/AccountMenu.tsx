@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ClipboardList, FlaskConical, MessageSquare } from "lucide-react";
 import { orgOf, type Account } from "@liveboard/shared";
@@ -53,9 +54,9 @@ export function AccountMenu({
             </div>
           </div>
           <div className="account-links">
-            <a href="/"><ClipboardList size={14} /> My boards</a>
-            <a href="/messages"><MessageSquare size={14} /> Messages</a>
-            <a href="/board/demo"><FlaskConical size={14} /> Demo board</a>
+            <Link href="/"><ClipboardList size={14} /> My boards</Link>
+            <Link href="/messages"><MessageSquare size={14} /> Messages</Link>
+            <Link href="/board/demo"><FlaskConical size={14} /> Demo board</Link>
           </div>
           <button className="account-signout" onClick={onLogout}>
             Sign out

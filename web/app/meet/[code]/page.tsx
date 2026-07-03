@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import type { Meeting } from "@liveboard/shared";
@@ -109,22 +110,22 @@ export default function MeetRoomPage() {
     return (
       <div className="home">
         <header className="topbar">
-          <a href="/" className="wordmark">
+          <Link href="/" className="wordmark">
             live<span className="dot">•</span>board
-          </a>
+          </Link>
           <ThemeToggle />
         </header>
         <main className="auth-main">
           <div className="panel auth-panel">
             <h2>Sign in to join this meeting</h2>
             <p className="muted-note">You need a LiveBoard account to join.</p>
-            <a
+            <Link
               className="btn-primary"
               style={{ textAlign: "center", marginTop: 16 }}
               href={`/login?next=/meet/${code}`}
             >
               Sign in
-            </a>
+            </Link>
           </div>
         </main>
       </div>
@@ -149,9 +150,9 @@ export default function MeetRoomPage() {
           <p className="muted-note">
             The code <code>{code}</code> doesn't match an active meeting — it may have expired.
           </p>
-          <a className="btn-primary" href="/meet">
+          <Link className="btn-primary" href="/meet">
             Back to Meet
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -167,9 +168,9 @@ export default function MeetRoomPage() {
             <button className="btn-primary" onClick={() => setStage("lobby")}>
               Rejoin
             </button>
-            <a className="btn-secondary" href="/meet">
+            <Link className="btn-secondary" href="/meet">
               Back to Meet
-            </a>
+            </Link>
           </div>
         </div>
       </div>
@@ -231,9 +232,9 @@ export default function MeetRoomPage() {
             <button className="btn-secondary" onClick={copyLink}>
               {copied ? <Check size={15} /> : <Link2 size={15} />} {copied ? "Copied" : "Copy invite link"}
             </button>
-            <a className="meet-back" href="/meet">
+            <Link className="meet-back" href="/meet">
               ← Back to Meet
-            </a>
+            </Link>
             {call.callError && <p className="form-error">{call.callError}</p>}
           </div>
         </div>

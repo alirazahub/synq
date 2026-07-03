@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { OrgEvent } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
@@ -154,9 +155,9 @@ export default function CalendarPage() {
                   </div>
                   <div className="cal-allday">
                     {dayTasks.map((t) => (
-                      <a key={t.cardId} className="cal-due-chip" href={`/board/${t.boardId}`} title={`${t.title} — ${t.boardName}`}>
+                      <Link key={t.cardId} className="cal-due-chip" href={`/board/${t.boardId}`} title={`${t.title} — ${t.boardName}`}>
                         {t.title}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                   <div
@@ -181,7 +182,7 @@ export default function CalendarPage() {
                         </>
                       );
                       return e.meetingCode || e.conversationId ? (
-                        <a
+                        <Link
                           key={e.id}
                           className="cal-event"
                           style={{ top, height }}
@@ -189,7 +190,7 @@ export default function CalendarPage() {
                           title={`${e.title} — ${Object.values(e.participantNames).join(", ")}`}
                         >
                           {inner}
-                        </a>
+                        </Link>
                       ) : (
                         <div key={e.id} className="cal-event" style={{ top, height }} title={e.title}>
                           {inner}

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
 import {
   AtSign,
@@ -138,7 +139,7 @@ export default function InboxPage() {
 
 function InboxRow({ n, urgent = false }: { n: AppNotification; urgent?: boolean }) {
   return (
-    <a href={n.link} className={urgent ? "inbox-row urgent" : "inbox-row"}>
+    <Link href={n.link} className={urgent ? "inbox-row urgent" : "inbox-row"}>
       <span className="inbox-icon">{TYPE_ICON[n.type]}</span>
       <span className="inbox-text">
         <strong>{n.title}</strong>
@@ -149,6 +150,6 @@ function InboxRow({ n, urgent = false }: { n: AppNotification; urgent?: boolean 
       ) : (
         <span className="recent-meta">{timeAgo(n.ts)}</span>
       )}
-    </a>
+    </Link>
   );
 }

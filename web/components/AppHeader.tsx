@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import type { Account } from "@liveboard/shared";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
@@ -23,17 +24,17 @@ export function AppHeader({
   return (
     <header className="topbar app-header">
       <div className="topbar-left">
-        <a href="/" className="wordmark">
+        <Link href="/" className="wordmark">
           live<span className="dot">•</span>board
-        </a>
+        </Link>
         {account && (
           <nav className="main-nav" aria-label="Primary">
-            <a href="/" className={active === "boards" ? "nav-link active" : "nav-link"}>
+            <Link href="/" className={active === "boards" ? "nav-link active" : "nav-link"}>
               Boards
-            </a>
-            <a href="/messages" className={active === "messages" ? "nav-link active" : "nav-link"}>
+            </Link>
+            <Link href="/messages" className={active === "messages" ? "nav-link active" : "nav-link"}>
               Messages
-            </a>
+            </Link>
           </nav>
         )}
       </div>
@@ -48,12 +49,12 @@ export function AppHeader({
           ) : (
             <>
               <ThemeToggle />
-              <a className="btn-secondary sm" href="/login">
+              <Link className="btn-secondary sm" href="/login">
                 Sign in
-              </a>
-              <a className="btn-primary sm" href="/login?mode=register">
+              </Link>
+              <Link className="btn-primary sm" href="/login?mode=register">
                 Get started
-              </a>
+              </Link>
             </>
           ))}
       </div>

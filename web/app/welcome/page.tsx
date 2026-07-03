@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { orgOf, type BoardTemplate } from "@liveboard/shared";
@@ -110,9 +111,9 @@ export default function WelcomePage() {
   return (
     <div className="home">
       <header className="topbar">
-        <a href="/" className="wordmark">
+        <Link href="/" className="wordmark">
           live<span className="dot">•</span>board
-        </a>
+        </Link>
         <ThemeToggle />
       </header>
 

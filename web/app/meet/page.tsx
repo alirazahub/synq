@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { OrgEvent } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
@@ -67,18 +68,18 @@ export default function MeetHubPage() {
     return (
       <div className="home">
         <header className="topbar">
-          <a href="/" className="wordmark">
+          <Link href="/" className="wordmark">
             live<span className="dot">•</span>board
-          </a>
+          </Link>
           <ThemeToggle />
         </header>
         <main className="auth-main">
           <div className="panel auth-panel">
             <h2>Meetings are for signed-in users</h2>
             <p className="muted-note">Sign in to start or join video meetings.</p>
-            <a className="btn-primary" style={{ textAlign: "center", marginTop: 16 }} href="/login?next=/meet">
+            <Link className="btn-primary" style={{ textAlign: "center", marginTop: 16 }} href="/login?next=/meet">
               Sign in
-            </a>
+            </Link>
           </div>
         </main>
       </div>
@@ -168,12 +169,12 @@ export default function MeetHubPage() {
                     </span>
                   </div>
                   {e.meetingCode ? (
-                    <a
+                    <Link
                       className={started ? "btn-primary sm" : "btn-secondary sm"}
                       href={`/meet/${e.meetingCode}`}
                     >
                       {started ? "Join now" : "Open room"}
-                    </a>
+                    </Link>
                   ) : (
                     <span className="muted-note">no room</span>
                   )}

@@ -179,6 +179,29 @@ function createMeeting(title: string, creator: { id: string; name: string }, org
   return meeting;
 }
 
+const MEETING_CODE_RE = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+
+/**
+ * Meeting rooms are in-memory, but their links live on in chat messages and
+ * scheduled events. A well-formed code that isn't registered (e.g. after a
+ * server restart) revives the room instead of 404ing, like Jitsi room URLs.
+ */
+function reviveMeeting(code: string, requester: { id: string; name: string }, org: string): Meeting | null {
+  const existing = meetings.get(code);
+  if (existing) return existing;
+  if (!MEETING_CODE_RE.test(code)) return null;
+  const meeting: Meeting = {
+    code,
+    title: "Meeting",
+    org,
+    createdBy: requester.id,
+    createdByName: requester.name,
+    createdAt: Date.now(),
+  };
+  meetings.set(code, meeting);
+  return meeting;
+}
+
 // Rate limits: mutations are cheap but not free; cursors are high-frequency by design.
 const mutationLimiter = new TokenBucket(20, 10);
 const cursorLimiter = new TokenBucket(90, 45);
@@ -494,8 +517,13 @@ app.post("/api/meetings", requireAuth, async (req: AuthedRequest, res) => {
   res.status(201).json({ meeting });
 });
 
-app.get("/api/meetings/:code", requireAuth, (req: AuthedRequest, res) => {
-  const meeting = meetings.get(String(req.params.code ?? "").toLowerCase().trim());
+app.get("/api/meetings/:code", requireAuth, async (req: AuthedRequest, res) => {
+  const code = String(req.params.code ?? "").toLowerCase().trim();
+  let meeting = meetings.get(code) ?? null;
+  if (!meeting) {
+    const me = await store.getUserById(req.auth!.sub);
+    if (me) meeting = reviveMeeting(code, { id: me.id, name: me.name }, orgOf(me.email));
+  }
   if (!meeting) return res.status(404).json({ error: "Meeting not found — check the code" });
   res.json({ meeting, participants: calls.get(meeting.code)?.size ?? 0 });
 });
@@ -1485,7 +1513,11 @@ io.on("connection", (socket: AppSocket) => {
     // The room is either a standalone meeting (join by code — anyone signed
     // in with the link may enter, like Google Meet) or a conversation call.
     const roomId = parsed.data.convId;
-    const meeting = meetings.get(roomId);
+    let meeting = meetings.get(roomId) ?? null;
+    if (!meeting && MEETING_CODE_RE.test(roomId)) {
+      const me = await store.getUserById(state.account.sub);
+      if (me) meeting = reviveMeeting(roomId, { id: me.id, name: me.name }, orgOf(me.email));
+    }
     let conv: Conversation | null = null;
     if (!meeting) {
       conv = (await store.getConversation(roomId)) ?? null;

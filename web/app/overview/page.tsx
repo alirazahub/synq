@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { orgOf } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
@@ -112,7 +113,7 @@ export default function OverviewPage() {
                   <h2>Projects</h2>
                   {data.boards.length === 0 ? (
                     <p className="muted-note">
-                      No boards yet — <a href="/">create one from Home</a>.
+                      No boards yet — <Link href="/">create one from Home</Link>.
                     </p>
                   ) : (
                     <ul className="proj-list">
@@ -121,7 +122,7 @@ export default function OverviewPage() {
                         const risk = b.overdue > 0;
                         return (
                           <li key={b.id}>
-                            <a href={`/board/${b.id}`} className="proj-row">
+                            <Link href={`/board/${b.id}`} className="proj-row">
                               <span className={risk ? "legend-dot risk" : "legend-dot ok"} />
                               <span className="proj-name">{b.name}</span>
                               <span className="proj-bar">
@@ -133,7 +134,7 @@ export default function OverviewPage() {
                               <span className={risk ? "proj-meta risk" : "proj-meta"}>
                                 {risk ? `${b.overdue} overdue` : `${b.done}/${b.total} done`}
                               </span>
-                            </a>
+                            </Link>
                           </li>
                         );
                       })}
@@ -180,14 +181,14 @@ export default function OverviewPage() {
                     <ul className="ov-activity">
                       {data.activity.map((a) => (
                         <li key={`${a.boardId}-${a.id}`}>
-                          <a href={`/board/${a.boardId}`}>
+                          <Link href={`/board/${a.boardId}`}>
                             <span className="ov-act-msg">
                               <strong>{a.actor}</strong> {a.message}
                             </span>
                             <span className="ov-act-meta">
                               {a.boardName} · {timeAgo(a.ts)}
                             </span>
-                          </a>
+                          </Link>
                         </li>
                       ))}
                     </ul>

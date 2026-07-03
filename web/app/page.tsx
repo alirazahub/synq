@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -213,18 +214,18 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                       {e.participantIds.length === 1 ? "person" : "people"}
                     </span>
                     {e.meetingCode && !ended && (
-                      <a className="btn-secondary sm" href={`/meet/${e.meetingCode}`}>
+                      <Link className="btn-secondary sm" href={`/meet/${e.meetingCode}`}>
                         Join
-                      </a>
+                      </Link>
                     )}
                   </div>
                 </li>
               );
             })}
           </ul>
-          <a className="muted-note schedule-more" href="/calendar">
+          <Link className="muted-note schedule-more" href="/calendar">
             Open the full calendar →
-          </a>
+          </Link>
         </aside>
 
         <div className="today-body">
@@ -235,9 +236,9 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                 Up next · {clockTime(nextMeeting.startTs)}
               </span>
               {nextMeeting.meetingCode && (
-                <a className="btn-primary sm" href={`/meet/${nextMeeting.meetingCode}`}>
+                <Link className="btn-primary sm" href={`/meet/${nextMeeting.meetingCode}`}>
                   Join meeting
-                </a>
+                </Link>
               )}
             </div>
             <h2 className="upnext-title">{nextMeeting.title}</h2>
@@ -247,14 +248,14 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                 <Users size={12} /> {Object.values(nextMeeting.participantNames).slice(0, 4).join(", ")}
               </span>
               {nextMeeting.conversationId && (
-                <a className="chip" href={`/messages?c=${nextMeeting.conversationId}`}>
+                <Link className="chip" href={`/messages?c=${nextMeeting.conversationId}`}>
                   # meeting chat
-                </a>
+                </Link>
               )}
             </div>
           </div>
         ) : upNextTask ? (
-          <a className="upnext" href={`/board/${upNextTask.boardId}`}>
+          <Link className="upnext" href={`/board/${upNextTask.boardId}`}>
             <div className="upnext-top">
               <span className="pill pill-accent">
                 {upNextTask.due !== null ? `Up next · ${dueChipText(upNextTask.due)}` : "Up next"}
@@ -270,7 +271,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
               )}
               {upNextTask.locked && <span className="chip"><Lock size={12} /> locked to assignees</span>}
             </div>
-          </a>
+          </Link>
         ) : (
           <div className="upnext idle">
             <div className="upnext-top">
@@ -295,7 +296,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
               <ul className="task-list">
                 {tasks.slice(0, 8).map((t) => (
                   <li key={t.cardId}>
-                    <a href={`/board/${t.boardId}`}>
+                    <Link href={`/board/${t.boardId}`}>
                       <span className="task-box" />
                       <span className="task-title">{t.title}</span>
                       {t.due !== null ? (
@@ -305,7 +306,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                       ) : (
                         <span className="recent-meta">{t.boardName}</span>
                       )}
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -316,7 +317,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
             <h2><MessageSquare size={15} /> Needs your reply</h2>
             {threads.length === 0 ? (
               <p className="muted-note">
-                Conversations with recent activity land here. <a href="/messages">Open messages</a>{" "}
+                Conversations with recent activity land here. <Link href="/messages">Open messages</Link>{" "}
                 to start one.
               </p>
             ) : (
@@ -329,7 +330,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                   const avatarId = c.kind === "group" ? c.id : c.memberIds.find((id) => id !== selfId) ?? c.id;
                   return (
                     <li key={c.id}>
-                      <a href={`/messages?c=${c.id}`}>
+                      <Link href={`/messages?c=${c.id}`}>
                         <span className="assignee-avatar" style={{ background: colorForId(avatarId) }}>
                           {initials(title.replace(/^#/, ""))}
                         </span>
@@ -337,7 +338,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                           <strong>{title}</strong>
                           <span>{c.lastPreview}</span>
                         </span>
-                      </a>
+                      </Link>
                     </li>
                   );
                 })}
@@ -355,10 +356,10 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
               <ul className="recent-list">
                 {boards.map((b) => (
                   <li key={b.id}>
-                    <a href={`/board/${b.id}`}>
+                    <Link href={`/board/${b.id}`}>
                       <span className="recent-name">{b.name}</span>
                       <span className={`role-badge role-${b.role}`}>{b.role}</span>
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -556,13 +557,13 @@ function SearchEverything({
             </p>
           ) : (
             hits.map((h, i) => (
-              <a key={i} href={h.href} className="search-hit">
+              <Link key={i} href={h.href} className="search-hit">
                 <span className="search-hit-text">
                   <strong>{h.label}</strong>
                   {h.sub && <span>{h.sub}</span>}
                 </span>
                 <span className="search-hit-kind">{h.kind}</span>
-              </a>
+              </Link>
             ))
           )}
         </div>
@@ -634,12 +635,12 @@ function Landing() {
           video calls. Everything syncs instantly across every connected teammate.
         </p>
         <div className="hero-ctas">
-          <a className="btn-primary" href="/login?mode=register">
+          <Link className="btn-primary" href="/login?mode=register">
             Get started — it's free
-          </a>
-          <a className="btn-secondary" href="/board/demo">
+          </Link>
+          <Link className="btn-secondary" href="/board/demo">
             Try the live demo
-          </a>
+          </Link>
         </div>
         <p className="muted-note">No install. Sign up with your work email — your domain is your team.</p>
       </section>

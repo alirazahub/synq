@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { login, register } from "../../lib/auth";
@@ -57,9 +58,9 @@ function LoginForm() {
   return (
     <div className="home">
       <header className="topbar">
-        <a href="/" className="wordmark">
+        <Link href="/" className="wordmark">
           live<span className="dot">•</span>board
-        </a>
+        </Link>
         <ThemeToggle />
       </header>
 
