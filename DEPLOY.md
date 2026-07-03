@@ -45,6 +45,34 @@ automatically on first boot, so no migration step is needed.
 5. Copy the service URL, e.g. `https://synq-server.onrender.com`, and verify
    `https://synq-server.onrender.com/health` returns `{"status":"ok",...}`.
 
+> Render may ask for a credit card to verify new accounts (it never charges on
+> the free plan). If you'd rather not enter one, use the Koyeb alternative
+> below.
+
+### Alternative: Koyeb (no credit card)
+
+Koyeb's free tier works without a card when it can verify you automatically —
+signing up with GitHub SSO usually does the trick.
+
+1. Sign up at [koyeb.com](https://www.koyeb.com) with GitHub.
+2. **Create Web Service → GitHub** → pick the `liveboard` repo, branch `main`.
+3. Configure:
+   - **Build command**: `npm ci`
+   - **Run command**: `npm run start -w liveboard-server`
+   - **Instance**: Free (Frankfurt or Washington D.C.)
+   - **Health check path**: `/health` (leave the port at Koyeb's default — the
+     server reads `PORT` from the environment)
+4. Environment variables: same as Render above, plus `JWT_SECRET` — Koyeb has
+   no generate button, so create one locally and paste it:
+
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+
+5. Deploy and note your URL, e.g. `https://liveboard-<org>.koyeb.app` — use it
+   everywhere the guide says "Render URL". The free instance scales to zero
+   after ~1 h idle (same cold-start behaviour as Render).
+
 ---
 
 ## 3. Web app — Vercel (5 min)
