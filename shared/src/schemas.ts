@@ -148,6 +148,29 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(100),
 });
 
+/* ── Profile & user management ── */
+
+export const profileUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(LIMITS.userName).optional(),
+  title: z.string().trim().max(80).optional(),
+  status: z.enum(["active", "away", "busy", "dnd"]).optional(),
+  statusText: z.string().trim().max(120).optional(),
+  /** Server-relative upload url, or null to remove the picture. */
+  avatarUrl: z.string().max(300).nullable().optional(),
+});
+
+export const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(100),
+  newPassword: z.string().min(8).max(100),
+});
+
+/** Superadmin edits to another account. */
+export const adminUserUpdateSchema = z.object({
+  role: z.enum(["superadmin", "member"]).optional(),
+  disabled: z.boolean().optional(),
+  name: z.string().trim().min(1).max(LIMITS.userName).optional(),
+});
+
 /* ── Sharing & chat ── */
 
 export const inviteCreateSchema = z.object({

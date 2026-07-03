@@ -12,6 +12,7 @@ import { SideRail } from "../../components/SideRail";
 import { clockTime, colorForId, initials } from "../../lib/format";
 import { renderMessage } from "../../lib/message-format";
 import { notifyUnreadRefresh, setActiveConv } from "../../lib/chat-alerts";
+import { ProfileCard } from "../../components/ProfileCard";
 import {
   AtSign,
   Bold,
@@ -35,6 +36,7 @@ import {
   Star,
   Strikethrough,
   Trash2,
+  UserRound,
   Users,
   Video,
   X,
@@ -173,6 +175,7 @@ export default function MessagesPage() {
   const [taskBoard, setTaskBoard] = useState("");
   const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
   const [inviteQuery, setInviteQuery] = useState("");
+  const [profileFor, setProfileFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [reactFor, setReactFor] = useState<string | null>(null);
@@ -557,6 +560,13 @@ export default function MessagesPage() {
     }
   }, []);
 
+  /* Deep link ?dm=<userId> — e.g. the "Send message" button on a profile card. */
+  useEffect(() => {
+    if (!account) return;
+    const dm = new URLSearchParams(window.location.search).get("dm");
+    if (dm && dm !== account.id) void openDm(dm);
+  }, [account, openDm]);
+
   const createGroup = useCallback(async () => {
     if (!groupName.trim() || groupPick.size === 0) return;
     setError(null);
@@ -832,14 +842,26 @@ export default function MessagesPage() {
         {compact ? (
           <span className="dm-hover-time">{clockTime(m.ts)}</span>
         ) : (
-          <span className="assignee-avatar dm-avatar" style={{ background: colorForId(m.authorId) }}>
+          <button
+            className="assignee-avatar dm-avatar avatar-btn"
+            style={{ background: colorForId(m.authorId) }}
+            onClick={() => setProfileFor(m.authorId)}
+            title={`View ${m.authorName}'s profile`}
+            aria-label={`View ${m.authorName}'s profile`}
+          >
             {initials(m.authorName)}
-          </span>
+          </button>
         )}
         <div className="dm-bubble">
           {!compact && (
             <span className="dm-head">
-              <span className="dm-author">{mine ? "You" : m.authorName}</span>
+              <button
+                className="dm-author author-btn"
+                onClick={() => setProfileFor(m.authorId)}
+                title="View profile"
+              >
+                {mine ? "You" : m.authorName}
+              </button>
               <span className="dm-time">{clockTime(m.ts)}</span>
             </span>
           )}
@@ -1487,6 +1509,16 @@ export default function MessagesPage() {
                   )}
                 </div>
                 <span className="thread-head-spacer" />
+                {active.kind === "dm" && (
+                  <button
+                    className="icon-btn"
+                    onClick={() => setProfileFor(dmPeer(active))}
+                    title="View profile"
+                    aria-label="View profile"
+                  >
+                    <UserRound size={16} />
+                  </button>
+                )}
                 <button
                   className={detailsOpen ? "icon-btn active" : "icon-btn"}
                   onClick={() => {
@@ -1567,18 +1599,24 @@ export default function MessagesPage() {
                         <ul className="details-members">
                           {active.memberIds.map((id) => (
                             <li key={id}>
-                              <span className="presence-wrap">
-                                <span className="assignee-avatar sm" style={{ background: colorForId(id) }}>
-                                  {initials(active.memberNames[id] ?? "?")}
+                              <button
+                                className="member-row-btn"
+                                onClick={() => setProfileFor(id)}
+                                title={`View ${active.memberNames[id] ?? "someone"}'s profile`}
+                              >
+                                <span className="presence-wrap">
+                                  <span className="assignee-avatar sm" style={{ background: colorForId(id) }}>
+                                    {initials(active.memberNames[id] ?? "?")}
+                                  </span>
+                                  <span
+                                    className={id === account.id ? "presence-dot on" : dotCls(id)}
+                                  />
                                 </span>
-                                <span
-                                  className={id === account.id ? "presence-dot on" : dotCls(id)}
-                                />
-                              </span>
-                              <span>
-                                {active.memberNames[id] ?? "someone"}
-                                {id === account.id ? " (you)" : ""}
-                              </span>
+                                <span>
+                                  {active.memberNames[id] ?? "someone"}
+                                  {id === account.id ? " (you)" : ""}
+                                </span>
+                              </button>
                             </li>
                           ))}
                         </ul>
@@ -1964,6 +2002,15 @@ export default function MessagesPage() {
           )}
         </section>
       </main>
+
+      {profileFor && (
+        <ProfileCard
+          userId={profileFor}
+          selfId={account.id}
+          onClose={() => setProfileFor(null)}
+          onMessage={(id) => void openDm(id)}
+        />
+      )}
     </div>
   );
 }

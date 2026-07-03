@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AlarmClock, CheckSquare, Info, Video } from "lucide-react";
+import { AlarmClock, CheckSquare, Info, Settings, ShieldCheck, Video } from "lucide-react";
 import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
 import { useMessageAlerts, type MessageToast } from "../hooks/useMessageAlerts";
@@ -25,6 +25,8 @@ export type RailPage =
   | "calendar"
   | "overview"
   | "board"
+  | "admin"
+  | "settings"
   | "none";
 
 /**
@@ -71,8 +73,16 @@ export function SideRail({
         <Link href="/overview" className={railCls(active === "overview")} title="Overview">
           <IconChart />
         </Link>
+        {account.role === "superadmin" && (
+          <Link href="/admin" className={railCls(active === "admin")} title="Admin">
+            <ShieldCheck size={19} />
+          </Link>
+        )}
       </div>
       <div className="rail-bottom">
+        <Link href="/settings" className={railCls(active === "settings")} title="Settings">
+          <Settings size={19} />
+        </Link>
         <AccountMenu account={account} onLogout={onLogout} placement="rail" />
       </div>
 

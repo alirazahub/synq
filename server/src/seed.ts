@@ -308,6 +308,12 @@ async function main() {
       name: p.name,
       passHash,
       createdAt: now - 30 * DAY,
+      role: p.key === "ali" ? "superadmin" : "member",
+      status: "active",
+      statusText: "",
+      title: "",
+      avatarUrl: null,
+      disabled: false,
     });
   }
   console.log(`✓ ${PEOPLE.length} users (@${ORG}, password: ${PASSWORD})`);

@@ -278,6 +278,12 @@ async function main() {
       name: p.name,
       passHash,
       createdAt: now - 3 * DAY,
+      role: "member",
+      status: "active",
+      statusText: "",
+      title: "",
+      avatarUrl: null,
+      disabled: false,
     });
   }
   console.log(`✓ ${NEW_PEOPLE.length} new users (hassan, layla, noah, mia @${ORG})`);

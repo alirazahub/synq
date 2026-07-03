@@ -41,13 +41,17 @@ import {
   inviteCreateSchema,
   linkAccessSchema,
   loginSchema,
+  adminUserUpdateSchema,
   meetingCreateSchema,
   memberRemoveSchema,
   memberSetRoleSchema,
   orgOf,
+  passwordChangeSchema,
+  profileUpdateSchema,
   registerSchema,
   reminderCreateSchema,
   roleAtLeast,
+  type Account,
   type AppNotification,
   type Board,
   type BoardRole,
@@ -65,7 +69,7 @@ import {
 } from "@liveboard/shared";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
-import { createStore } from "./store.js";
+import { createStore, type UserRecord } from "./store.js";
 import { BoardHistory } from "./history.js";
 import { TokenBucket } from "./rate-limit.js";
 import { metrics } from "./metrics.js";
@@ -292,6 +296,32 @@ app.get("/metrics", (_req, res) => res.json(metrics.snapshot(presence.size)));
 
 /* ─── REST: auth ───────────────────────────────────────── */
 
+function toAccount(user: UserRecord): Account {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    statusText: user.statusText,
+    title: user.title,
+    avatarUrl: user.avatarUrl,
+  };
+}
+
+/**
+ * Every org gets exactly one superadmin to start with: the earliest-created
+ * account. Runs lazily so orgs seeded before roles existed get one too.
+ */
+async function ensureOrgSuperadmin(org: string): Promise<void> {
+  const users = await store.listUsersByOrg(org);
+  if (users.length === 0 || users.some((u) => u.role === "superadmin")) return;
+  const oldest = users.reduce((a, b) => (b.createdAt < a.createdAt ? b : a));
+  oldest.role = "superadmin";
+  await store.updateUser(oldest);
+  logger.info("superadmin bootstrapped", { org, userId: oldest.id });
+}
+
 app.post("/api/auth/register", async (req, res) => {
   if (!authLimiter.take(req.ip ?? "unknown")) {
     metrics.rateLimitedTotal += 1;
@@ -303,18 +333,26 @@ app.post("/api/auth/register", async (req, res) => {
   const { name, email, password } = parsed.data;
   if (await store.getUserByEmail(email))
     return res.status(409).json({ error: "An account with this email already exists" });
-  const user = {
+  // First account of an org becomes its superadmin.
+  const orgPeers = await store.listUsersByOrg(orgOf(email));
+  const user: UserRecord = {
     id: newId("u", 12),
     email,
     name,
     passHash: hashPassword(password),
     createdAt: Date.now(),
+    role: orgPeers.length === 0 ? "superadmin" : "member",
+    status: "active",
+    statusText: "",
+    title: "",
+    avatarUrl: null,
+    disabled: false,
   };
   await store.createUser(user);
-  logger.info("account created", { userId: user.id });
+  logger.info("account created", { userId: user.id, role: user.role });
   res.status(201).json({
     token: signToken({ sub: user.id, name: user.name }),
-    account: { id: user.id, name: user.name, email: user.email },
+    account: toAccount(user),
   });
 });
 
@@ -328,16 +366,118 @@ app.post("/api/auth/login", async (req, res) => {
   const user = await store.getUserByEmail(parsed.data.email);
   if (!user || !verifyPassword(parsed.data.password, user.passHash))
     return res.status(401).json({ error: "Wrong email or password" });
+  if (user.disabled)
+    return res.status(403).json({ error: "This account has been deactivated. Contact your admin." });
+  await ensureOrgSuperadmin(orgOf(user.email));
+  const fresh = (await store.getUserById(user.id)) ?? user;
   res.json({
-    token: signToken({ sub: user.id, name: user.name }),
-    account: { id: user.id, name: user.name, email: user.email },
+    token: signToken({ sub: fresh.id, name: fresh.name }),
+    account: toAccount(fresh),
   });
 });
 
 app.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
   const user = await store.getUserById(req.auth!.sub);
   if (!user) return res.status(401).json({ error: "Account no longer exists" });
-  res.json({ account: { id: user.id, name: user.name, email: user.email } });
+  if (user.disabled)
+    return res.status(403).json({ error: "This account has been deactivated. Contact your admin." });
+  await ensureOrgSuperadmin(orgOf(user.email));
+  const fresh = (await store.getUserById(user.id)) ?? user;
+  res.json({ account: toAccount(fresh) });
+});
+
+/* ─── REST: my profile (settings page) ─────────────────── */
+
+app.patch("/api/me", requireAuth, async (req: AuthedRequest, res) => {
+  const user = await store.getUserById(req.auth!.sub);
+  if (!user) return res.status(401).json({ error: "Account no longer exists" });
+  const parsed = profileUpdateSchema.safeParse(req.body ?? {});
+  if (!parsed.success)
+    return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid input" });
+  const p = parsed.data;
+  if (p.avatarUrl !== undefined && p.avatarUrl !== null && !p.avatarUrl.startsWith("/uploads/"))
+    return res.status(400).json({ error: "Avatar must be an uploaded file" });
+  if (p.name !== undefined) user.name = p.name;
+  if (p.title !== undefined) user.title = p.title;
+  if (p.status !== undefined) user.status = p.status;
+  if (p.statusText !== undefined) user.statusText = p.statusText;
+  if (p.avatarUrl !== undefined) user.avatarUrl = p.avatarUrl;
+  await store.updateUser(user);
+  logger.info("profile updated", { userId: user.id });
+  // Token embeds the display name — reissue so the UI stays consistent after a rename.
+  res.json({ account: toAccount(user), token: signToken({ sub: user.id, name: user.name }) });
+});
+
+app.post("/api/me/password", requireAuth, async (req: AuthedRequest, res) => {
+  const user = await store.getUserById(req.auth!.sub);
+  if (!user) return res.status(401).json({ error: "Account no longer exists" });
+  const parsed = passwordChangeSchema.safeParse(req.body ?? {});
+  if (!parsed.success)
+    return res.status(400).json({ error: "New password must be at least 8 characters" });
+  if (!verifyPassword(parsed.data.currentPassword, user.passHash))
+    return res.status(403).json({ error: "Current password is incorrect" });
+  user.passHash = hashPassword(parsed.data.newPassword);
+  await store.updateUser(user);
+  logger.info("password changed", { userId: user.id });
+  res.json({ ok: true });
+});
+
+/* ─── REST: user management (superadmin only) ──────────── */
+
+async function requireSuperadmin(
+  req: AuthedRequest,
+  res: express.Response
+): Promise<UserRecord | null> {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) {
+    res.status(401).json({ error: "Account no longer exists" });
+    return null;
+  }
+  await ensureOrgSuperadmin(orgOf(me.email));
+  const fresh = (await store.getUserById(me.id)) ?? me;
+  if (fresh.role !== "superadmin") {
+    res.status(403).json({ error: "Superadmin access required" });
+    return null;
+  }
+  return fresh;
+}
+
+app.get("/api/admin/users", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await requireSuperadmin(req, res);
+  if (!me) return;
+  const users = await store.listUsersByOrg(orgOf(me.email));
+  res.json({
+    org: orgOf(me.email),
+    users: users
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((u) => ({
+        ...toAccount(u),
+        disabled: u.disabled,
+        createdAt: u.createdAt,
+        online: isOnline(u.id),
+      })),
+  });
+});
+
+app.patch("/api/admin/users/:id", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await requireSuperadmin(req, res);
+  if (!me) return;
+  const target = await store.getUserById(String(req.params.id).slice(0, 64));
+  if (!target || orgOf(target.email) !== orgOf(me.email))
+    return res.status(404).json({ error: "No such user in your organization" });
+  const parsed = adminUserUpdateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
+  const p = parsed.data;
+  if (target.id === me.id && (p.role === "member" || p.disabled === true))
+    return res.status(400).json({ error: "You cannot demote or deactivate yourself" });
+  if (p.role !== undefined) target.role = p.role;
+  if (p.disabled !== undefined) target.disabled = p.disabled;
+  if (p.name !== undefined) target.name = p.name;
+  await store.updateUser(target);
+  logger.info("admin user update", { by: me.id, target: target.id, patch: p });
+  res.json({
+    user: { ...toAccount(target), disabled: target.disabled, createdAt: target.createdAt, online: isOnline(target.id) },
+  });
 });
 
 /* ─── REST: boards ─────────────────────────────────────── */
@@ -482,14 +622,49 @@ app.get("/api/org/people", requireAuth, async (req: AuthedRequest, res) => {
   res.json({
     org,
     people: users
-      .filter((u) => u.id !== me.id)
+      .filter((u) => u.id !== me.id && !u.disabled)
       .map((u) => ({
         id: u.id,
         name: u.name,
         email: u.email,
+        role: u.role,
+        status: u.status,
+        avatarUrl: u.avatarUrl,
         online: isOnline(u.id),
         busy: isBusy(u.id),
       })),
+  });
+});
+
+/** Public profile of an org peer, with what you share: boards and their open tasks. */
+app.get("/api/org/people/:id", requireAuth, async (req: AuthedRequest, res) => {
+  const me = await store.getUserById(req.auth!.sub);
+  if (!me) return res.status(401).json({ error: "Account no longer exists" });
+  const target = await store.getUserById(String(req.params.id).slice(0, 64));
+  if (!target || orgOf(target.email) !== orgOf(me.email))
+    return res.status(404).json({ error: "No such person in your organization" });
+
+  const sharedBoards: { id: string; name: string }[] = [];
+  let assignedCards = 0;
+  for (const summary of await store.listBoardsForUser(me.id)) {
+    const board = await loadBoard(summary.id);
+    if (!board || !board.members[target.id]) continue;
+    sharedBoards.push({ id: board.id, name: board.name });
+    for (const card of Object.values(board.cards)) {
+      if ((card.assignees ?? []).includes(target.id)) assignedCards += 1;
+    }
+  }
+
+  res.json({
+    profile: {
+      ...toAccount(target),
+      disabled: target.disabled,
+      createdAt: target.createdAt,
+      online: isOnline(target.id),
+      busy: isBusy(target.id),
+      sharedBoards: sharedBoards.slice(0, 8),
+      assignedCards,
+    },
   });
 });
 

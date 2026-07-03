@@ -14,10 +14,24 @@ export function roleAtLeast(role: BoardRole, min: BoardRole): boolean {
   return ROLE_ORDER[role] >= ROLE_ORDER[min];
 }
 
+/** Org-wide role. The first account of an org becomes its superadmin. */
+export type OrgRole = "superadmin" | "member";
+
+/** Presence-style availability the user picks themselves. */
+export type UserStatus = "active" | "away" | "busy" | "dnd";
+
 export interface Account {
   id: string;
   name: string;
   email: string;
+  role: OrgRole;
+  status: UserStatus;
+  /** Free-text status line, e.g. "On vacation until Monday". */
+  statusText: string;
+  /** Job title shown on the profile, e.g. "Frontend Engineer". */
+  title: string;
+  /** Uploaded profile picture (server-relative /uploads/… url), null = initials. */
+  avatarUrl: string | null;
 }
 
 /* ── Organizations ──
@@ -33,6 +47,9 @@ export interface OrgPerson {
   id: string;
   name: string;
   email: string;
+  role?: OrgRole;
+  status?: UserStatus;
+  avatarUrl?: string | null;
 }
 
 /* ── Scheduled meetings/events (org-scoped) ── */

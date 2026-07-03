@@ -10,7 +10,9 @@ import type {
   Conversation,
   DirectMessage,
   OrgEvent,
+  OrgRole,
   Reminder,
+  UserStatus,
 } from "@liveboard/shared";
 import { logger } from "./logger.js";
 
@@ -20,6 +22,25 @@ export interface UserRecord {
   name: string;
   passHash: string;
   createdAt: number;
+  role: OrgRole;
+  status: UserStatus;
+  statusText: string;
+  title: string;
+  avatarUrl: string | null;
+  disabled: boolean;
+}
+
+/** Fill profile fields for records created before the profile feature shipped. */
+export function normalizeUser(u: Partial<UserRecord> & Pick<UserRecord, "id" | "email" | "name" | "passHash" | "createdAt">): UserRecord {
+  return {
+    ...u,
+    role: u.role === "superadmin" ? "superadmin" : "member",
+    status: u.status ?? "active",
+    statusText: u.statusText ?? "",
+    title: u.title ?? "",
+    avatarUrl: u.avatarUrl ?? null,
+    disabled: u.disabled ?? false,
+  };
 }
 
 export interface InviteRecord {
@@ -45,6 +66,8 @@ export interface BoardStore {
   getUserByEmail(email: string): Promise<UserRecord | null>;
   getUserById(id: string): Promise<UserRecord | null>;
   createUser(user: UserRecord): Promise<void>;
+  /** Persist profile / role / status changes on an existing account. */
+  updateUser(user: UserRecord): Promise<void>;
   /** Everyone whose email ends in @org — the organization directory. */
   listUsersByOrg(org: string): Promise<UserRecord[]>;
 
@@ -127,12 +150,18 @@ export class MemoryStore implements BoardStore {
   }
 
   async getUserByEmail(email: string): Promise<UserRecord | null> {
-    return this.usersByEmail.get(email) ?? null;
+    const u = this.usersByEmail.get(email);
+    return u ? normalizeUser(u) : null;
   }
   async getUserById(id: string): Promise<UserRecord | null> {
-    return this.users.get(id) ?? null;
+    const u = this.users.get(id);
+    return u ? normalizeUser(u) : null;
   }
   async createUser(user: UserRecord): Promise<void> {
+    this.users.set(user.id, user);
+    this.usersByEmail.set(user.email, user);
+  }
+  async updateUser(user: UserRecord): Promise<void> {
     this.users.set(user.id, user);
     this.usersByEmail.set(user.email, user);
   }
@@ -153,7 +182,9 @@ export class MemoryStore implements BoardStore {
 
   async listUsersByOrg(org: string): Promise<UserRecord[]> {
     const suffix = `@${org}`;
-    return [...this.users.values()].filter((u) => u.email.endsWith(suffix));
+    return [...this.users.values()]
+      .filter((u) => u.email.endsWith(suffix))
+      .map((u) => normalizeUser(u));
   }
 
   async getConversation(id: string): Promise<Conversation | null> {
@@ -258,8 +289,20 @@ export class PostgresStore implements BoardStore {
         email TEXT UNIQUE NOT NULL,
         name TEXT NOT NULL,
         pass_hash TEXT NOT NULL,
-        created_at BIGINT NOT NULL
+        created_at BIGINT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member',
+        status TEXT NOT NULL DEFAULT 'active',
+        status_text TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        avatar_url TEXT,
+        disabled BOOLEAN NOT NULL DEFAULT false
       );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS status_text TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false;
       CREATE TABLE IF NOT EXISTS invites (
         token TEXT PRIMARY KEY,
         board_id TEXT NOT NULL,
@@ -360,18 +403,39 @@ export class PostgresStore implements BoardStore {
     return rows.length ? this.rowToUser(rows[0]) : null;
   }
   private rowToUser(row: Record<string, unknown>): UserRecord {
-    return {
+    return normalizeUser({
       id: String(row.id),
       email: String(row.email),
       name: String(row.name),
       passHash: String(row.pass_hash),
       createdAt: Number(row.created_at),
-    };
+      role: row.role === "superadmin" ? "superadmin" : "member",
+      status: (row.status as UserStatus) ?? "active",
+      statusText: typeof row.status_text === "string" ? row.status_text : "",
+      title: typeof row.title === "string" ? row.title : "",
+      avatarUrl: typeof row.avatar_url === "string" ? row.avatar_url : null,
+      disabled: Boolean(row.disabled),
+    });
   }
   async createUser(user: UserRecord): Promise<void> {
     await this.pool.query(
-      "INSERT INTO users (id, email, name, pass_hash, created_at) VALUES ($1, $2, $3, $4, $5)",
-      [user.id, user.email, user.name, user.passHash, user.createdAt]
+      `INSERT INTO users (id, email, name, pass_hash, created_at, role, status, status_text, title, avatar_url, disabled)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        user.id, user.email, user.name, user.passHash, user.createdAt,
+        user.role, user.status, user.statusText, user.title, user.avatarUrl, user.disabled,
+      ]
+    );
+  }
+  async updateUser(user: UserRecord): Promise<void> {
+    await this.pool.query(
+      `UPDATE users SET name = $2, pass_hash = $3, role = $4, status = $5,
+         status_text = $6, title = $7, avatar_url = $8, disabled = $9
+       WHERE id = $1`,
+      [
+        user.id, user.name, user.passHash, user.role, user.status,
+        user.statusText, user.title, user.avatarUrl, user.disabled,
+      ]
     );
   }
 

@@ -23,6 +23,12 @@ describe("org directory", () => {
       name: id,
       passHash: "x",
       createdAt: Date.now(),
+      role: "member" as const,
+      status: "active" as const,
+      statusText: "",
+      title: "",
+      avatarUrl: null,
+      disabled: false,
     });
     await store.createUser(mk("u1", "a@gmail.com"));
     await store.createUser(mk("u2", "b@gmail.com"));
