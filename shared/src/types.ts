@@ -50,6 +50,7 @@ export interface OrgPerson {
   role?: OrgRole;
   status?: UserStatus;
   statusText?: string;
+  title?: string;
   avatarUrl?: string | null;
 }
 

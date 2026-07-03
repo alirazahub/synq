@@ -658,6 +658,7 @@ app.get("/api/org/people", requireAuth, async (req: AuthedRequest, res) => {
         role: u.role,
         status: u.status,
         statusText: u.statusText,
+        title: u.title,
         avatarUrl: u.avatarUrl,
         online: isOnline(u.id),
         busy: isBusy(u.id),

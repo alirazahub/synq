@@ -15,6 +15,7 @@ import { useAuth } from "../hooks/useAuth";
 import { getIdentity, saveIdentity, USER_COLORS, type LocalUser } from "../lib/identity";
 import { colorForId, initials } from "../lib/format";
 import { AppHeader } from "../components/AppHeader";
+import { ProfileCard } from "../components/ProfileCard";
 import { SideRail } from "../components/SideRail";
 import { NotificationBell } from "../components/NotificationBell";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -100,6 +101,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
   const [people, setPeople] = useState<OrgPerson[]>([]);
   const [events, setEvents] = useState<OrgEvent[]>([]);
   const [scheduling, setScheduling] = useState(false);
+  const [profileFor, setProfileFor] = useState<string | null>(null);
   const [, forceTick] = useState(0);
 
   useEffect(() => {
@@ -168,7 +170,14 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
           </p>
         </div>
         <div className="page-head-right">
-          <SearchEverything boards={boards ?? []} tasks={tasks ?? []} convs={convs} people={people} selfId={selfId} />
+          <SearchEverything
+            boards={boards ?? []}
+            tasks={tasks ?? []}
+            convs={convs}
+            people={people}
+            selfId={selfId}
+            onPerson={setProfileFor}
+          />
           <NotificationBell />
           <ThemeToggle />
         </div>
@@ -377,6 +386,10 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
         </div>
         </div>
       </main>
+
+      {profileFor && (
+        <ProfileCard userId={profileFor} selfId={selfId} onClose={() => setProfileFor(null)} />
+      )}
     </>
   );
 }
@@ -485,7 +498,7 @@ function NewBoardPanel() {
 
 /* ─── Search everything ──────────────────────────────────── */
 
-type SearchHit = { kind: string; label: string; sub: string; href: string };
+type SearchHit = { kind: string; label: string; sub: string; href: string; personId?: string };
 
 function SearchEverything({
   boards,
@@ -493,12 +506,14 @@ function SearchEverything({
   convs,
   people,
   selfId,
+  onPerson,
 }: {
   boards: BoardSummary[];
   tasks: MyTask[];
   convs: Conversation[];
   people: OrgPerson[];
   selfId: string;
+  onPerson: (userId: string) => void;
 }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
@@ -535,7 +550,7 @@ function SearchEverything({
     }
     for (const p of people) {
       if (p.id !== selfId && (p.name.toLowerCase().includes(needle) || p.email.toLowerCase().includes(needle)))
-        out.push({ kind: "Person", label: p.name, sub: p.email, href: "/messages" });
+        out.push({ kind: "Person", label: p.name, sub: p.title || p.email, href: "", personId: p.id });
     }
     return out.slice(0, 8);
   }, [q, boards, tasks, convs, people, selfId]);
@@ -562,15 +577,32 @@ function SearchEverything({
               No matches for “{q.trim()}”
             </p>
           ) : (
-            hits.map((h, i) => (
-              <Link key={i} href={h.href} className="search-hit">
-                <span className="search-hit-text">
-                  <strong>{h.label}</strong>
-                  {h.sub && <span>{h.sub}</span>}
-                </span>
-                <span className="search-hit-kind">{h.kind}</span>
-              </Link>
-            ))
+            hits.map((h, i) =>
+              h.personId ? (
+                <button
+                  key={i}
+                  className="search-hit"
+                  onClick={() => {
+                    onPerson(h.personId!);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="search-hit-text">
+                    <strong>{h.label}</strong>
+                    {h.sub && <span>{h.sub}</span>}
+                  </span>
+                  <span className="search-hit-kind">{h.kind}</span>
+                </button>
+              ) : (
+                <Link key={i} href={h.href} className="search-hit">
+                  <span className="search-hit-text">
+                    <strong>{h.label}</strong>
+                    {h.sub && <span>{h.sub}</span>}
+                  </span>
+                  <span className="search-hit-kind">{h.kind}</span>
+                </Link>
+              )
+            )
           )}
         </div>
       )}
