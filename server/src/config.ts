@@ -1,4 +1,12 @@
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+// Load server/.env when present (native Node 20.12+, no dotenv dependency).
+try {
+  process.loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url)));
+} catch {
+  // no .env file — rely on real environment variables
+}
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),

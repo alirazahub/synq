@@ -24,3 +24,6 @@ coverage/
 # user-shared files & images
 server/uploads/
 uploads/
+
+# local dev stack (portable Postgres + Redis binaries and data)
+local-stack/

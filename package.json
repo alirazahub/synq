@@ -9,6 +9,7 @@
     "web"
   ],
   "scripts": {
+    "stack": "powershell -ExecutionPolicy Bypass -File local-stack/start-stack.ps1",
     "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w liveboard-server\" \"npm run dev -w liveboard-web\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
