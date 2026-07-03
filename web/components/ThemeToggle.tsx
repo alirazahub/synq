@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Moon, Sun } from "lucide-react";
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -18,7 +19,7 @@ export function ThemeToggle() {
 
   return (
     <button className="icon-btn" onClick={toggle} title="Toggle theme" aria-label="Toggle theme">
-      {theme === "dark" ? "☾" : "☀"}
+      {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
     </button>
   );
 }

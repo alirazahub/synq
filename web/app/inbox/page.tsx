@@ -1,5 +1,16 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
+import {
+  AtSign,
+  Calendar,
+  ClipboardList,
+  Inbox,
+  MessageSquare,
+  MessagesSquare,
+  SmilePlus,
+  Users,
+  Video,
+} from "lucide-react";
 import type { AppNotification } from "@liveboard/shared";
 import { useAuth } from "../../hooks/useAuth";
 import { useNotifications } from "../../hooks/useNotifications";
@@ -17,15 +28,15 @@ const NEEDS_YOU: AppNotification["type"][] = [
   "event.invite",
 ];
 
-const TYPE_ICON: Record<AppNotification["type"], string> = {
-  "board.invite": "📋",
-  "chat.group": "👥",
-  "chat.message": "💬",
-  "chat.mention": "＠",
-  "chat.reply": "🧵",
-  "chat.reaction": "☺",
-  "call.started": "📹",
-  "event.invite": "📅",
+const TYPE_ICON: Record<AppNotification["type"], ReactNode> = {
+  "board.invite": <ClipboardList size={16} />,
+  "chat.group": <Users size={16} />,
+  "chat.message": <MessageSquare size={16} />,
+  "chat.mention": <AtSign size={16} />,
+  "chat.reply": <MessagesSquare size={16} />,
+  "chat.reaction": <SmilePlus size={16} />,
+  "call.started": <Video size={16} />,
+  "event.invite": <Calendar size={16} />,
 };
 
 const TYPE_ACTION: Record<AppNotification["type"], string> = {
@@ -93,7 +104,7 @@ export default function InboxPage() {
         <main className="inbox">
           {items.length === 0 ? (
             <div className="panel empty-state" style={{ textAlign: "center", padding: 40 }}>
-              <p style={{ fontSize: 28 }}>📭</p>
+              <p style={{ fontSize: 28, opacity: 0.5 }}><Inbox size={30} /></p>
               <p>You're all caught up.</p>
               <p className="muted-note">
                 Board invites, group-chat adds, calls and offline messages land here.

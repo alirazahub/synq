@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { login, register } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
 import { ThemeToggle } from "../../components/ThemeToggle";
+import { Bell, ClipboardList, MessageSquare, Video } from "lucide-react";
 
 export default function LoginPage() {
   return (
@@ -76,10 +77,10 @@ function LoginForm() {
             )}
           </h1>
           <ul className="auth-points">
-            <li>📋 Real-time kanban boards with roles and invites</li>
-            <li>💬 Org-wide messaging, reactions and file sharing</li>
-            <li>📹 Built-in peer-to-peer video calls</li>
-            <li>🔔 Live notifications on every page</li>
+            <li><ClipboardList size={15} /> Real-time kanban boards with roles and invites</li>
+            <li><MessageSquare size={15} /> Org-wide messaging, reactions and file sharing</li>
+            <li><Video size={15} /> Built-in video meetings</li>
+            <li><Bell size={15} /> Live notifications on every page</li>
           </ul>
           <p className="muted-note">
             Your email domain becomes your organization — sign up with your work email to find your

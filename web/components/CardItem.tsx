@@ -1,5 +1,6 @@
 "use client";
 import type { BoardMember, Card } from "@liveboard/shared";
+import { CheckSquare, Lock, MessageSquare } from "lucide-react";
 import { colorForId, formatDueDate, initials, isOverdue } from "../lib/format";
 
 const PRIORITY_LABEL: Record<Card["priority"], string> = {
@@ -56,7 +57,7 @@ export function CardItem({
         <div className="card-chips">
           {card.locked && (
             <span className="card-lock" title="Locked — only assignees or the owner can edit">
-              🔒
+              <Lock size={11} />
             </span>
           )}
           {card.priority !== "medium" && (
@@ -98,10 +99,14 @@ export function CardItem({
               {formatDueDate(card.dueDate)}
             </span>
           )}
-          {card.comments.length > 0 && <span className="comment-count">💬 {card.comments.length}</span>}
+          {card.comments.length > 0 && (
+            <span className="comment-count">
+              <MessageSquare size={11} /> {card.comments.length}
+            </span>
+          )}
           {card.checklist.length > 0 && (
             <span className="comment-count">
-              ☑ {checkDone}/{card.checklist.length}
+              <CheckSquare size={11} /> {checkDone}/{card.checklist.length}
             </span>
           )}
           <span className="card-foot-spacer" />

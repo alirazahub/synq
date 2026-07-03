@@ -3,12 +3,13 @@ import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
 import { useMessageAlerts } from "../hooks/useMessageAlerts";
 import { AccountMenu } from "./AccountMenu";
-import { IconCalendar, IconChart, IconChat, IconHome, IconInbox } from "./icons";
+import { IconCalendar, IconChart, IconChat, IconHome, IconInbox, IconVideo } from "./icons";
 
 export type RailPage =
   | "home"
   | "inbox"
   | "messages"
+  | "meet"
   | "calendar"
   | "overview"
   | "board"
@@ -49,6 +50,9 @@ export function SideRail({
             <span className="rail-badge">{msgUnread > 99 ? "99+" : msgUnread}</span>
           )}
         </a>
+        <a href="/meet" className={railCls(active === "meet")} title="Meet">
+          <IconVideo />
+        </a>
         <a href="/calendar" className={railCls(active === "calendar")} title="Calendar">
           <IconCalendar />
         </a>
@@ -65,7 +69,7 @@ export function SideRail({
           {toasts.map((t) => (
             <div key={t.id} className="msg-toast">
               <a href={`/messages?c=${t.convId}`} className="msg-toast-body">
-                <span className="msg-toast-title">💬 {t.author}</span>
+                <span className="msg-toast-title"><IconChat /> {t.author}</span>
                 <span className="msg-toast-text">{t.text.slice(0, 110)}</span>
               </a>
               <button

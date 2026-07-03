@@ -1,4 +1,5 @@
 "use client";
+import { Lock } from "lucide-react";
 import type { Board } from "@liveboard/shared";
 import { colorForId, initials } from "../lib/format";
 
@@ -35,7 +36,7 @@ export function BoardListView({
                 <span className="list-title">
                   <span className="list-swatch" data-color={card.color} />
                   {card.title}
-                  {card.locked && " 🔒"}
+                  {card.locked && <Lock size={11} style={{ marginLeft: 5, verticalAlign: -1 }} />}
                 </span>
                 <span className="list-status">{col.title}</span>
                 <span className="list-assignees">

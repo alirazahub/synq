@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Lock, LockOpen } from "lucide-react";
 import type { BoardMember, Card, CardColor, CardPatch, CardPriority } from "@liveboard/shared";
 import { colorForId, initials, timeAgo } from "../lib/format";
 
@@ -114,7 +115,8 @@ export function CardModal({
         </div>
         {card.locked && (
           <p className={cardEditable ? "lock-note mine" : "lock-note"}>
-            🔒 Locked to its assignees{cardEditable ? " — you can edit" : " — view only for you"}
+            <Lock size={12} /> Locked to its assignees
+            {cardEditable ? " — you can edit" : " — view only for you"}
           </p>
         )}
         {viewers.length > 0 && (
@@ -249,7 +251,8 @@ export function CardModal({
                     : "Only assignees and the owner will be able to change this card"
                 }
               >
-                {card.locked ? "🔓 Unlock card" : "🔒 Lock to assignees"}
+                {card.locked ? <LockOpen size={13} /> : <Lock size={13} />}
+                {card.locked ? " Unlock card" : " Lock to assignees"}
               </button>
             )}
 

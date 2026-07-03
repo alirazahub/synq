@@ -1,17 +1,28 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  AtSign,
+  Bell,
+  Calendar,
+  ClipboardList,
+  MessageSquare,
+  MessagesSquare,
+  SmilePlus,
+  Users,
+  Video,
+} from "lucide-react";
 import { useNotifications } from "../hooks/useNotifications";
 import { timeAgo } from "../lib/format";
 
-const TYPE_ICONS: Record<string, string> = {
-  "board.invite": "📋",
-  "chat.group": "👥",
-  "chat.message": "💬",
-  "chat.mention": "＠",
-  "chat.reply": "🧵",
-  "chat.reaction": "☺",
-  "call.started": "📹",
-  "event.invite": "📅",
+const TYPE_ICONS: Record<string, ReactNode> = {
+  "board.invite": <ClipboardList size={15} />,
+  "chat.group": <Users size={15} />,
+  "chat.message": <MessageSquare size={15} />,
+  "chat.mention": <AtSign size={15} />,
+  "chat.reply": <MessagesSquare size={15} />,
+  "chat.reaction": <SmilePlus size={15} />,
+  "call.started": <Video size={15} />,
+  "event.invite": <Calendar size={15} />,
 };
 
 export function NotificationBell() {
@@ -36,7 +47,7 @@ export function NotificationBell() {
         aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
         title="Notifications"
       >
-        🔔
+        <Bell size={17} />
         {unread > 0 && <span className="bell-badge">{unread > 9 ? "9+" : unread}</span>}
       </button>
 

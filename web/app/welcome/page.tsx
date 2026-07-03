@@ -6,6 +6,7 @@ import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
 import { ThemeToggle } from "../../components/ThemeToggle";
+import { Calendar, ClipboardList, MessageSquare, TrendingUp } from "lucide-react";
 
 const TEMPLATES: { id: BoardTemplate; label: string; desc: string }[] = [
   { id: "kanban", label: "Kanban", desc: "To do · In progress · Done" },
@@ -142,10 +143,10 @@ export default function WelcomePage() {
                 them to group chats, start video calls and invite them to boards.
               </p>
               <ul className="auth-points">
-                <li>📋 Boards for planning, with roles and live sync</li>
-                <li>💬 Org-wide messages with /task and /meet commands</li>
-                <li>📅 Meetings with built-in video calls</li>
-                <li>📈 A team overview that watches progress for you</li>
+                <li><ClipboardList size={15} /> Boards for planning, with roles and live sync</li>
+                <li><MessageSquare size={15} /> Org-wide messages with /task and /meet commands</li>
+                <li><Calendar size={15} /> Meetings with built-in video calls</li>
+                <li><TrendingUp size={15} /> A team overview that watches progress for you</li>
               </ul>
               <div className="onboard-actions">
                 <button className="btn-primary" onClick={() => setStep(2)}>

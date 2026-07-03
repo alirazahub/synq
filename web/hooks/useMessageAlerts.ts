@@ -63,7 +63,7 @@ export function useMessageAlerts(account: Account | null) {
       setMsgUnread((n) => n + 1);
       playPing();
 
-      const body = m.text || "📎 sent a file";
+      const body = m.text || "Sent an attachment";
 
       // In-app toast — skip on the messages page where the sidebar already lights up
       if (window.location.pathname !== "/messages") {

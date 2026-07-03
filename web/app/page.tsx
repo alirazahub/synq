@@ -20,6 +20,17 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import { ScheduleForm } from "../components/ScheduleForm";
 import { IconSearch } from "../components/icons";
 import { clockTime } from "../lib/format";
+import {
+  Bell,
+  Calendar,
+  CheckSquare,
+  ClipboardList,
+  Lock,
+  MessageSquare,
+  Target,
+  Users,
+  Video,
+} from "lucide-react";
 
 interface BoardSummary {
   id: string;
@@ -201,9 +212,9 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
                       · {e.durationMin} min · {e.participantIds.length}{" "}
                       {e.participantIds.length === 1 ? "person" : "people"}
                     </span>
-                    {e.conversationId && !ended && (
-                      <a className="btn-secondary sm" href={`/messages?c=${e.conversationId}&call=1`}>
-                        Join call
+                    {e.meetingCode && !ended && (
+                      <a className="btn-secondary sm" href={`/meet/${e.meetingCode}`}>
+                        Join
                       </a>
                     )}
                   </div>
@@ -223,17 +234,17 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
               <span className="pill pill-accent">
                 Up next · {clockTime(nextMeeting.startTs)}
               </span>
-              {nextMeeting.conversationId && (
-                <a className="btn-primary sm" href={`/messages?c=${nextMeeting.conversationId}&call=1`}>
-                  Join call
+              {nextMeeting.meetingCode && (
+                <a className="btn-primary sm" href={`/meet/${nextMeeting.meetingCode}`}>
+                  Join meeting
                 </a>
               )}
             </div>
             <h2 className="upnext-title">{nextMeeting.title}</h2>
             <div className="chip-row">
-              <span className="chip">📅 {nextMeeting.durationMin} min</span>
+              <span className="chip"><Calendar size={12} /> {nextMeeting.durationMin} min</span>
               <span className="chip">
-                👥 {Object.values(nextMeeting.participantNames).slice(0, 4).join(", ")}
+                <Users size={12} /> {Object.values(nextMeeting.participantNames).slice(0, 4).join(", ")}
               </span>
               {nextMeeting.conversationId && (
                 <a className="chip" href={`/messages?c=${nextMeeting.conversationId}`}>
@@ -252,12 +263,12 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
             </div>
             <h2 className="upnext-title">{upNextTask.title}</h2>
             <div className="chip-row">
-              <span className="chip">📋 {upNextTask.boardName}</span>
+              <span className="chip"><ClipboardList size={12} /> {upNextTask.boardName}</span>
               <span className="chip">{upNextTask.columnTitle}</span>
               {upNextTask.priority !== "none" && (
                 <span className={`badge prio-${upNextTask.priority}`}>{upNextTask.priority}</span>
               )}
-              {upNextTask.locked && <span className="chip">🔒 locked to assignees</span>}
+              {upNextTask.locked && <span className="chip"><Lock size={12} /> locked to assignees</span>}
             </div>
           </a>
         ) : (
@@ -275,7 +286,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
 
         <div className="today-grid">
           <section className="panel">
-            <h2>☑ My tasks due</h2>
+            <h2><CheckSquare size={15} /> My tasks due</h2>
             {tasks === null ? (
               <p className="muted-note">Loading…</p>
             ) : tasks.length === 0 ? (
@@ -302,7 +313,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
           </section>
 
           <section className="panel">
-            <h2>💬 Needs your reply</h2>
+            <h2><MessageSquare size={15} /> Needs your reply</h2>
             {threads.length === 0 ? (
               <p className="muted-note">
                 Conversations with recent activity land here. <a href="/messages">Open messages</a>{" "}
@@ -335,7 +346,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
           </section>
 
           <section className="panel">
-            <h2>📋 My boards</h2>
+            <h2><ClipboardList size={15} /> My boards</h2>
             {boards === null ? (
               <p className="muted-note">Loading…</p>
             ) : boards.length === 0 ? (
@@ -564,32 +575,32 @@ function SearchEverything({
 
 const FEATURES = [
   {
-    icon: "📋",
+    icon: <ClipboardList size={22} />,
     title: "Real-time kanban",
     desc: "Boards with drag & drop, checklists, WIP limits, priorities, due dates and undo/redo — synced live to everyone.",
   },
   {
-    icon: "🎯",
+    icon: <Target size={22} />,
     title: "Task ownership",
     desc: "Assign work, lock cards to their assignees, filter to “my tasks” and watch workload per person.",
   },
   {
-    icon: "💬",
+    icon: <MessageSquare size={22} />,
     title: "Org messaging",
     desc: "Everyone on your email domain is your organization: DMs, group chats, emoji reactions and file sharing.",
   },
   {
-    icon: "📹",
-    title: "Built-in calls",
-    desc: "Start a peer-to-peer video call in any conversation. No plugins, no external tools.",
+    icon: <Video size={22} />,
+    title: "Built-in meetings",
+    desc: "Instant or scheduled video meetings with join codes — no plugins, no external tools.",
   },
   {
-    icon: "🔔",
+    icon: <Bell size={22} />,
     title: "Live notifications",
     desc: "Invites, new chats and calls reach you instantly, on whatever page you're on.",
   },
   {
-    icon: "🔐",
+    icon: <Lock size={22} />,
     title: "Roles & invites",
     desc: "Owner, editor and viewer roles enforced server-side, with invite links and in-org email invites.",
   },
