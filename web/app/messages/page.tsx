@@ -646,7 +646,7 @@ export default function MessagesPage() {
         if (!res.ok || !d.meeting) throw new Error(d.error ?? "Could not create the meeting");
         getAppSocket()?.emit("dm:send", {
           convId: activeId,
-          text: `${title} — starting now, join: ${window.location.origin}/meet/${d.meeting.code}`,
+          text: `${title} — starting now · ${window.location.origin}/meet/${d.meeting.code}`,
         });
         setMeetDraft(null);
         window.open(`/meet/${d.meeting.code}`, "_blank");
@@ -676,7 +676,7 @@ export default function MessagesPage() {
         minute: "2-digit",
       });
       const link = d.event.meetingCode
-        ? ` · join: ${window.location.origin}/meet/${d.event.meetingCode}`
+        ? ` · ${window.location.origin}/meet/${d.event.meetingCode}`
         : "";
       getAppSocket()?.emit("dm:send", {
         convId: activeId,

@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { Video } from "lucide-react";
 
 /**
  * Slack-style message rendering, XSS-safe by construction: the input is never
@@ -54,15 +55,22 @@ function renderLine(line: string, mentionRe: RegExp | null, key: number): ReactN
   const parts = line.split(URL_RE);
   return (
     <Fragment key={key}>
-      {parts.map((part, i) =>
-        /^https?:\/\//.test(part) ? (
+      {parts.map((part, i) => {
+        if (!/^https?:\/\//.test(part)) return renderSpans(part, mentionRe, i);
+        // Meeting links render as a join button instead of a raw URL.
+        if (/\/meet\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(part)) {
+          return (
+            <a key={i} className="meet-join-link" href={part} target="_blank" rel="noreferrer noopener">
+              <Video size={13} /> Join now
+            </a>
+          );
+        }
+        return (
           <a key={i} href={part} target="_blank" rel="noreferrer noopener">
             {part}
           </a>
-        ) : (
-          renderSpans(part, mentionRe, i)
-        )
-      )}
+        );
+      })}
     </Fragment>
   );
 }
