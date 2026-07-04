@@ -156,8 +156,10 @@ Manual checks worth doing:
 
 ## Contribution workflow
 
-- Branch from and commit to **`dev`**; open a PR into **`main`**.
-- `main` is what production (Vercel + Koyeb) deploys — merges only via PR.
+- Branch from and commit to **`dev`**; open a PR into **`main`** — merges only via PR.
+- Merging to `main` does **not** deploy anything. Production ships only when a
+  GitHub Release is published (see `.github/workflows/release-deploy.yml` and
+  the release section of [DEPLOY.md](./DEPLOY.md)).
 - Before pushing: `npm run typecheck && npm test`.
 
 ## Deployment

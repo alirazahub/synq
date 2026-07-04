@@ -139,12 +139,44 @@ All seeded accounts use the password `password123`.
 - **Neon auto-suspend.** The free database sleeps when idle and wakes in
   ~500 ms on the next query — you won't notice.
 
-## Updating the deployment
+## Updating the deployment — release-based (recommended)
 
-Both hosts auto-deploy on push:
+Production deploys are triggered by **publishing a GitHub Release**, not by
+pushing to `main`. The `.github/workflows/release-deploy.yml` workflow deploys
+the web app to Vercel and redeploys the API on Koyeb whenever a release is
+published.
+
+### One-time setup
+
+1. **Vercel — stop push deploys.** Already done in the repo:
+   `web/vercel.json` sets `git.deploymentEnabled.main = false`, so pushes to
+   `main` no longer create production deploys (branch previews still work).
+
+2. **Koyeb — turn off autodeploy.** Koyeb dashboard → your service →
+   **Settings → Source** → disable **Autodeploy**. Without this, Koyeb still
+   redeploys on every push to `main`.
+
+3. **Add GitHub Actions secrets** (repo → Settings → Secrets and variables →
+   Actions → New repository secret):
+
+   | Secret | Where to get it |
+   | ------ | --------------- |
+   | `VERCEL_TOKEN` | vercel.com → Account Settings → Tokens → Create |
+   | `VERCEL_ORG_ID` | run `npx vercel link` in `web/` once, then read `.vercel/project.json` — or Project Settings → General |
+   | `VERCEL_PROJECT_ID` | same place as the org ID |
+   | `KOYEB_API_TOKEN` | app.koyeb.com → Account settings → API → Create token |
+   | `KOYEB_SERVICE_ID` | the ID in your Koyeb service page URL (or `koyeb services list`) |
+
+### Shipping a release
 
 ```powershell
-git push origin main
+# merge dev → main via PR first, then from the GitHub UI:
+#   Releases → Draft a new release → tag e.g. v2.1.0 (target: main) → Publish
+# or with the CLI:
+gh release create v2.1.0 --target main --generate-notes
 ```
 
-Vercel rebuilds the web app and Render redeploys the server — nothing else to do.
+Publishing the release kicks off the workflow: Vercel builds and promotes the
+tagged commit to production, and Koyeb rebuilds the server from `main` (so
+always create releases from the `main` head). Watch progress in the repo's
+**Actions** tab.
