@@ -167,6 +167,8 @@ export function useMessageAlerts(account: Account | null) {
       socket.off("dm:new", onDm);
       socket.off("notify:new", onNotify);
       window.removeEventListener("lb:unread-refresh", refreshUnread);
+      for (const t of timers.current.values()) clearTimeout(t);
+      timers.current.clear();
     };
   }, [accountId, refreshUnread, dismissToast]);
 

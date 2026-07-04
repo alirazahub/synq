@@ -189,6 +189,12 @@ export default function MessagesPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Set right after the first page arrives — jump straight to the bottom. */
   const initialJumpRef = useRef(false);
+  /** Blocks scroll-up pagination until the first bottom jump finishes. */
+  const historyReadyRef = useRef(false);
+  /** Sync guard — React state alone races with scroll events during prepends. */
+  const loadingOlderRef = useRef(false);
+  /** Scroll events fired while anchoring after a prepend must not re-fetch. */
+  const suppressLoadOlderRef = useRef(false);
   /** Scroll metrics captured just before older messages are prepended. */
   const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -468,6 +474,8 @@ export default function MessagesPage() {
       socket.off("dm:typing", onTyping);
       socket.off("org:presence", onPresence);
       socket.off("org:profile", onProfile);
+      for (const t of Object.values(typerTimers.current)) clearTimeout(t);
+      typerTimers.current = {};
     };
   }, [account, markRead]);
 
@@ -478,6 +486,9 @@ export default function MessagesPage() {
     setMessages([]);
     setHasMore(false);
     setLoadingOlder(false);
+    loadingOlderRef.current = false;
+    historyReadyRef.current = false;
+    suppressLoadOlderRef.current = true;
     setThreadFor(null);
     setTypers({});
     setEditingId(null);
@@ -499,12 +510,23 @@ export default function MessagesPage() {
     };
   }, [activeId, markRead]);
 
-  /** Fetch the previous page when the user nears the top of the scroller. */
+  /** Fetch the previous page when the user deliberately scrolls near the top. */
   const loadOlder = useCallback(async () => {
     const el = scrollRef.current;
-    if (!activeId || !hasMore || loadingOlder || !el) return;
+    if (
+      !historyReadyRef.current ||
+      suppressLoadOlderRef.current ||
+      loadingOlderRef.current ||
+      !activeId ||
+      !hasMore ||
+      !el
+    ) {
+      return;
+    }
     const oldest = messages.find((m) => !m.parentId);
     if (!oldest) return;
+    loadingOlderRef.current = true;
+    suppressLoadOlderRef.current = true;
     setLoadingOlder(true);
     try {
       const r = await fetch(
@@ -513,20 +535,27 @@ export default function MessagesPage() {
       );
       if (!r.ok) throw new Error();
       const d = (await r.json()) as { messages: DirectMessage[]; hasMore?: boolean };
-      // Anchor the viewport before React inserts the older rows above it.
       prependAnchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
       setMessages((cur) => {
         const seen = new Set(cur.map((m) => m.id));
         const older = d.messages.filter((m) => !seen.has(m.id));
-        return [...older, ...cur];
+        return older.length ? [...older, ...cur] : cur;
       });
       setHasMore(!!d.hasMore);
     } catch {
       prependAnchorRef.current = null;
+      suppressLoadOlderRef.current = false;
     } finally {
+      loadingOlderRef.current = false;
       setLoadingOlder(false);
     }
-  }, [activeId, hasMore, loadingOlder, messages]);
+  }, [activeId, hasMore, messages]);
+
+  const onHistoryScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || el.scrollTop > 120) return;
+    void loadOlder();
+  }, [loadOlder]);
 
   const topLevel = useMemo(
     () => messages.filter((m) => !m.parentId && (!m.deleted || m.replyCount > 0)),
@@ -549,11 +578,14 @@ export default function MessagesPage() {
       const { height, top } = prependAnchorRef.current;
       prependAnchorRef.current = null;
       el.scrollTop = el.scrollHeight - height + top;
+      suppressLoadOlderRef.current = false;
       return;
     }
     if (initialJumpRef.current) {
       initialJumpRef.current = false;
       el.scrollTop = el.scrollHeight;
+      historyReadyRef.current = true;
+      suppressLoadOlderRef.current = false;
       return;
     }
     const last = topLevel[topLevel.length - 1];
@@ -1228,6 +1260,7 @@ export default function MessagesPage() {
             </button>
           </div>
 
+          <div className="msg-side-scroll">
           {/* Global message search */}
           <div className="msg-search">
             <input
@@ -1487,6 +1520,7 @@ export default function MessagesPage() {
             </>
           )}
           {error && <p className="form-error" style={{ padding: "0 12px" }}>{error}</p>}
+          </div>
         </aside>
 
         <section className="msg-thread">
@@ -1702,9 +1736,7 @@ export default function MessagesPage() {
                 <div
                   className="msg-scroll"
                   ref={scrollRef}
-                  onScroll={(e) => {
-                    if (e.currentTarget.scrollTop < 80) void loadOlder();
-                  }}
+                  onScroll={onHistoryScroll}
                 >
                   {loadingOlder && (
                     <div className="older-pill" role="status">
