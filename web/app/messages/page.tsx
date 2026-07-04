@@ -20,6 +20,7 @@ import {
   Bold,
   Braces,
   Calendar,
+  ChevronLeft,
   CheckSquare,
   Code,
   Info,
@@ -45,11 +46,11 @@ import {
 } from "lucide-react";
 
 const EMOJIS = [
-  "ðŸ˜€", "ðŸ˜‚", "ðŸ˜Š", "ðŸ˜", "ðŸ¤”", "ðŸ˜Ž", "ðŸ˜¢", "ðŸ˜…", "ðŸ™Œ", "ðŸ‘", "ðŸ‘", "ðŸ‘Ž",
-  "ðŸ™", "ðŸ’ª", "ðŸ”¥", "âœ¨", "ðŸŽ‰", "ðŸš€", "â¤ï¸", "ðŸ’›", "ðŸ’¯", "âœ…", "âŒ", "âš¡",
-  "â˜•", "ðŸ•", "ðŸŽ¯", "ðŸ“Œ", "ðŸ’¡", "ðŸ›", "ðŸ‘€", "ðŸ¤",
+  "😀", "😂", "😊", "😍", "🤔", "😎", "😢", "😅", "🙌", "👏", "👍", "👎",
+  "🙏", "💪", "🔥", "✨", "🎉", "🚀", "❤️", "💛", "💯", "✅", "❌", "⚡",
+  "☕", "🍕", "🎯", "📌", "💡", "🐛", "👀", "🤝",
 ];
-const QUICK_REACTIONS = ["ðŸ‘", "â¤ï¸", "ðŸ˜‚", "ðŸŽ‰", "ðŸ‘€", "ðŸš€"];
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "🚀"];
 const GROUP_WINDOW_MS = 5 * 60_000;
 
 interface BoardPick {
@@ -197,7 +198,7 @@ export default function MessagesPage() {
       const raw = localStorage.getItem(`lb-starred-${account.id}`);
       if (raw) setStarred(new Set(JSON.parse(raw) as string[]));
     } catch {
-      // corrupted storage â€” start fresh
+      // corrupted storage — start fresh
     }
   }, [account]);
 
@@ -245,7 +246,7 @@ export default function MessagesPage() {
     }
   }, [account, view]);
 
-  /* â”€â”€ @mention autocomplete â”€â”€
+  /* ── @mention autocomplete ──
    * Typing "@" (at start or after a space) opens a picker with the open
    * conversation's members, plus @channel/@here for channels and groups. */
   const mentionCandidates = useMemo(() => {
@@ -435,7 +436,7 @@ export default function MessagesPage() {
             : x
         )
       );
-      // Conversations snapshot names â€” patch the local copies so DM titles follow.
+      // Conversations snapshot names — patch the local copies so DM titles follow.
       setConvs((cur) =>
         cur.map((c) =>
           c.memberIds.includes(p.userId)
@@ -588,7 +589,7 @@ export default function MessagesPage() {
     }
   }, []);
 
-  /* Deep link ?dm=<userId> â€” e.g. the "Send message" button on a profile card. */
+  /* Deep link ?dm=<userId> — e.g. the "Send message" button on a profile card. */
   useEffect(() => {
     if (!account) return;
     const dm = new URLSearchParams(window.location.search).get("dm");
@@ -647,7 +648,7 @@ export default function MessagesPage() {
       }
 
       // `/meet [Title]` opens the meeting composer: instant or scheduled,
-      // duration, and who to invite â€” nothing is sent until it's confirmed.
+      // duration, and who to invite — nothing is sent until it's confirmed.
       if (!parentId && (text.toLowerCase() === "/meet" || text.toLowerCase().startsWith("/meet "))) {
         const title = text.slice(5).trim();
         setDraft("");
@@ -689,7 +690,7 @@ export default function MessagesPage() {
         if (!res.ok || !d.meeting) throw new Error(d.error ?? "Could not create the meeting");
         getAppSocket()?.emit("dm:send", {
           convId: activeId,
-          text: `${title} â€” starting now Â· ${window.location.origin}/meet/${d.meeting.code}`,
+          text: `${title} — starting now · ${window.location.origin}/meet/${d.meeting.code}`,
         });
         setMeetDraft(null);
         window.open(`/meet/${d.meeting.code}`, "_blank");
@@ -719,11 +720,11 @@ export default function MessagesPage() {
         minute: "2-digit",
       });
       const link = d.event.meetingCode
-        ? ` Â· ${window.location.origin}/meet/${d.event.meetingCode}`
+        ? ` · ${window.location.origin}/meet/${d.event.meetingCode}`
         : "";
       getAppSocket()?.emit("dm:send", {
         convId: activeId,
-        text: `${title} â€” ${when} Â· ${meetDraft.duration} min${link}`,
+        text: `${title} — ${when} · ${meetDraft.duration} min${link}`,
       });
       setMeetDraft(null);
     } catch (e) {
@@ -761,7 +762,7 @@ export default function MessagesPage() {
       if (!res.ok) throw new Error(data.error ?? "Could not create task");
       getAppSocket()?.emit("dm:send", {
         convId: activeId,
-        text: `âœ… Task created: "${taskDraft}" â†’ ${data.boardName} Â· ${window.location.origin}/board/${taskBoard}`,
+        text: `✅ Task created: "${taskDraft}" → ${data.boardName} · ${window.location.origin}/board/${taskBoard}`,
       });
       setTaskDraft(null);
     } catch (e) {
@@ -855,13 +856,13 @@ export default function MessagesPage() {
       : p.online
         ? STATUS_WORD[p.status ?? "active"]
         : "Offline";
-    return `${p.name} Â· ${availability}${p.statusText ? ` â€” ${p.statusText}` : ""}`;
+    return `${p.name} · ${availability}${p.statusText ? ` — ${p.statusText}` : ""}`;
   };
 
   const memberNamesOf = active ? Object.values(active.memberNames) : [];
   const typerNames = Object.values(typers);
 
-  /* â”€â”€ Message row (shared by main stream and thread pane) â”€â”€ */
+  /* ── Message row (shared by main stream and thread pane) ── */
   function MessageRow({
     m,
     compact,
@@ -874,9 +875,9 @@ export default function MessagesPage() {
     const mine = m.authorId === account?.id;
     const reactions = Object.entries(m.reactions ?? {});
     const isImage = m.attachment?.mime.startsWith("image/") ?? false;
-    const chip = m.text.startsWith("âœ… Task created")
+    const chip = m.text.startsWith("✅ Task created")
       ? "task"
-      : m.text.includes("/meet/") || m.text.startsWith("ðŸ“… ")
+      : m.text.includes("/meet/") || m.text.startsWith("📅 ")
         ? "event"
         : null;
     const mentionsMe =
@@ -1012,7 +1013,7 @@ export default function MessagesPage() {
               }}
             >
                 <MessageSquare size={12} /> {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}{" "}
-                <span>View thread â†’</span>
+                <span>View thread →</span>
             </button>
           )}
 
@@ -1128,14 +1129,16 @@ export default function MessagesPage() {
   return (
     <div className="shell">
       <SideRail active="messages" account={account} onLogout={logout} />
-      <main className="messages-wrap shell-main">
+      <main
+        className={`messages-wrap shell-main${view !== "conv" || active ? " pane-thread" : ""}`}
+      >
         <aside className="msg-side slack-side">
           <div className="ws-head">
             <div className="ws-id">
-              <strong className="ws-name">{org ? org.split(".")[0] : "â€¦"}</strong>
+              <strong className="ws-name">{org ? org.split(".")[0] : "…"}</strong>
               <span
                 className="ws-me"
-                title={account.statusText ? `You â€” ${account.statusText}` : "You"}
+                title={account.statusText ? `You — ${account.statusText}` : "You"}
               >
                 <span className="ws-me-avatar">
                   <Avatar id={account.id} name={account.name} avatarUrl={account.avatarUrl} />
@@ -1161,7 +1164,7 @@ export default function MessagesPage() {
             <input
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder={`Search ${org ? org.split(".")[0] : "workspace"}â€¦`}
+              placeholder={`Search ${org ? org.split(".")[0] : "workspace"}…`}
               aria-label="Search messages"
             />
             {searchHits !== null && (
@@ -1177,7 +1180,7 @@ export default function MessagesPage() {
                     }}
                   >
                     <span className="hit-conv">
-                      {h.convName} Â· {h.message.authorName}
+                      {h.convName} · {h.message.authorName}
                     </span>
                     <span className="hit-text">{h.message.text.slice(0, 90)}</span>
                   </button>
@@ -1310,7 +1313,7 @@ export default function MessagesPage() {
                           <span className="conv-name">{c.name}</span>
                           <span className="conv-preview">
                             {c.members} member{c.members === 1 ? "" : "s"}
-                            {c.topic ? ` Â· ${c.topic}` : ""}
+                            {c.topic ? ` · ${c.topic}` : ""}
                           </span>
                         </span>
                         <span className="conv-msg-cta">Join</span>
@@ -1325,7 +1328,7 @@ export default function MessagesPage() {
             {channelConvs.map(convRow)}
             {channelConvs.length === 0 && (
               <p className="muted-note" style={{ padding: "0 12px" }}>
-                No channels yet â€” click + to browse or create one.
+                No channels yet — click + to browse or create one.
               </p>
             )}
           </ul>
@@ -1376,7 +1379,7 @@ export default function MessagesPage() {
           {peopleOpen && (
             <>
               <div className="msg-side-head">
-                <h3>People in @{org || "â€¦"}</h3>
+                <h3>People in @{org || "…"}</h3>
               </div>
               <ul className="people-list">
                 {people.map((p) => (
@@ -1408,7 +1411,7 @@ export default function MessagesPage() {
                 ))}
                 {people.length === 0 && (
                   <p className="muted-note" style={{ padding: "0 12px" }}>
-                    When teammates sign up with an @{org || "â€¦"} email, they appear here.
+                    When teammates sign up with an @{org || "…"} email, they appear here.
                   </p>
                 )}
               </ul>
@@ -1421,6 +1424,13 @@ export default function MessagesPage() {
           {view === "unread" ? (
             <div className="view-page">
               <div className="msg-thread-head">
+                <button
+                  className="msg-back"
+                  onClick={() => { setView("conv"); setActiveId(null); }}
+                  aria-label="Back to conversations"
+                >
+                  <ChevronLeft size={18} />
+                </button>
                 <strong>All unread</strong>
                 <span className="thread-head-spacer" />
                 <span className="muted-note">{totalUnread} unread</span>
@@ -1428,18 +1438,18 @@ export default function MessagesPage() {
               <div className="view-scroll">
                 {unreadGroups === null && <div style={{ padding: 16 }}><SkRows rows={4} avatar /></div>}
                 {unreadGroups?.length === 0 && (
-                  <p className="view-empty">ðŸŽ‰ You're all caught up. No unread messages.</p>
+                  <p className="view-empty">🎉 You're all caught up. No unread messages.</p>
                 )}
                 {unreadGroups?.map((g) => (
                   <div className="view-group" key={g.convId}>
                     <button className="view-group-head" onClick={() => openConv(g.convId)}>
                       <strong>{g.kind === "channel" ? `# ${g.convName}` : g.convName}</strong>
-                      <span className="conv-msg-cta">Open â†’</span>
+                      <span className="conv-msg-cta">Open →</span>
                     </button>
                     {g.messages.map((m) => (
                       <button key={m.id} className="view-hit" onClick={() => openConv(g.convId)}>
                         <span className="hit-conv">
-                          {m.authorName} Â· {clockTime(m.ts)}
+                          {m.authorName} · {clockTime(m.ts)}
                         </span>
                         <span className="hit-text">{m.text.slice(0, 140) || "(attachment)"}</span>
                       </button>
@@ -1451,6 +1461,13 @@ export default function MessagesPage() {
           ) : view === "threads" ? (
             <div className="view-page">
               <div className="msg-thread-head">
+                <button
+                  className="msg-back"
+                  onClick={() => { setView("conv"); setActiveId(null); }}
+                  aria-label="Back to conversations"
+                >
+                  <ChevronLeft size={18} />
+                </button>
                 <strong>Threads</strong>
                 <span className="thread-head-spacer" />
                 <span className="muted-note">Conversations you're part of</span>
@@ -1458,7 +1475,7 @@ export default function MessagesPage() {
               <div className="view-scroll">
                 {threadDigests === null && <div style={{ padding: 16 }}><SkRows rows={4} avatar /></div>}
                 {threadDigests?.length === 0 && (
-                  <p className="view-empty">No threads yet â€” reply to any message to start one.</p>
+                  <p className="view-empty">No threads yet — reply to any message to start one.</p>
                 )}
                 {threadDigests?.map((t) => (
                   <div className="view-group" key={t.parent.id}>
@@ -1471,18 +1488,18 @@ export default function MessagesPage() {
                       }}
                     >
                       <strong>{t.convName}</strong>
-                      <span className="conv-msg-cta">View thread â†’</span>
+                      <span className="conv-msg-cta">View thread →</span>
                     </button>
                     <div className="view-hit static">
                       <span className="hit-conv">
-                        {t.parent.authorName} Â· {clockTime(t.parent.ts)}
+                        {t.parent.authorName} · {clockTime(t.parent.ts)}
                       </span>
                       <span className="hit-text">{t.parent.deleted ? "(deleted)" : t.parent.text.slice(0, 140)}</span>
                     </div>
                     {t.replies.map((r) => (
                       <div key={r.id} className="view-hit static reply">
                         <span className="hit-conv">
-                          â†³ {r.authorName} Â· {clockTime(r.ts)}
+                          ↳ {r.authorName} · {clockTime(r.ts)}
                         </span>
                         <span className="hit-text">{r.text.slice(0, 140)}</span>
                       </div>
@@ -1494,6 +1511,13 @@ export default function MessagesPage() {
           ) : view === "mentions" ? (
             <div className="view-page">
               <div className="msg-thread-head">
+                <button
+                  className="msg-back"
+                  onClick={() => { setView("conv"); setActiveId(null); }}
+                  aria-label="Back to conversations"
+                >
+                  <ChevronLeft size={18} />
+                </button>
                 <strong>Mentions & reactions</strong>
                 <span className="thread-head-spacer" />
                 <span className="muted-note">Where people need you</span>
@@ -1513,7 +1537,7 @@ export default function MessagesPage() {
                       {it.kind === "mention"
                         ? `@ ${it.message.authorName} mentioned you in ${it.convName}`
                         : `${it.emoji} ${(it.by ?? []).join(", ")} reacted in ${it.convName}`}
-                      {" Â· "}
+                      {" · "}
                       {clockTime(it.ts)}
                     </span>
                     <span className="hit-text">{it.message.text.slice(0, 140)}</span>
@@ -1525,12 +1549,19 @@ export default function MessagesPage() {
             <div className="msg-empty">
               <p>Select a channel or DM, or message someone from your organization.</p>
               <p className="muted-note">
-                Organizations are email domains â€” everyone @{org || "your domain"} can talk here.
+                Organizations are email domains — everyone @{org || "your domain"} can talk here.
               </p>
             </div>
           ) : (
             <>
               <div className="msg-thread-head">
+                <button
+                  className="msg-back"
+                  onClick={() => setActiveId(null)}
+                  aria-label="Back to conversations"
+                >
+                  <ChevronLeft size={18} />
+                </button>
                 <div className="thread-head-id">
                   <strong>
                     {active.kind === "channel" ? `# ${active.name}` : convTitle(active)}
@@ -1558,9 +1589,9 @@ export default function MessagesPage() {
                           <Video size={12} /> In a meeting
                         </>
                       ) : isPersonOnline(dmPeer(active)) ? (
-                        "â— Active now"
+                        "● Active now"
                       ) : (
-                        "â—‹ Away"
+                        "○ Away"
                       )}
                     </span>
                   )}
@@ -1570,7 +1601,7 @@ export default function MessagesPage() {
                       title={active.memberIds.map((id) => active.memberNames[id]).join(", ")}
                     >
                       {active.memberIds.length} member{active.memberIds.length === 1 ? "" : "s"}
-                      {active.topic ? ` Â· ${active.topic}` : ""}
+                      {active.topic ? ` · ${active.topic}` : ""}
                     </span>
                   )}
                 </div>
@@ -1624,19 +1655,19 @@ export default function MessagesPage() {
                     <p className="typing-note">
                       {typerNames.slice(0, 2).join(", ")}
                       {typerNames.length > 2 ? ` and ${typerNames.length - 2} more` : ""}{" "}
-                      {typerNames.length === 1 ? "is" : "are"} typingâ€¦
+                      {typerNames.length === 1 ? "is" : "are"} typing…
                     </p>
                   )}
                   <div ref={endRef} />
                 </div>
 
-                {/* Details pane â€” Slack's channel/DM info sidebar */}
+                {/* Details pane — Slack's channel/DM info sidebar */}
                 {detailsOpen && !threadFor && (
                   <aside className="thread-pane details-pane">
                     <div className="thread-pane-head">
                       <strong>Details</strong>
                       <button className="icon-btn sm" onClick={() => setDetailsOpen(false)} aria-label="Close details">
-                        Ã—
+                        ×
                       </button>
                     </div>
                     <div className="thread-pane-scroll">
@@ -1713,7 +1744,7 @@ export default function MessagesPage() {
                     <div className="thread-pane-head">
                       <strong>Thread</strong>
                       <button className="icon-btn sm" onClick={() => setThreadFor(null)} aria-label="Close thread">
-                        Ã—
+                        ×
                       </button>
                     </div>
                     <div className="thread-pane-scroll">
@@ -1738,7 +1769,7 @@ export default function MessagesPage() {
                       <input
                         value={threadDraft}
                         maxLength={500}
-                        placeholder="Reply in threadâ€¦"
+                        placeholder="Reply in thread…"
                         onChange={(e) => setThreadDraft(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && send(threadFor)}
                         aria-label="Thread reply"
@@ -1821,7 +1852,7 @@ export default function MessagesPage() {
                           <input
                             value={inviteQuery}
                             onChange={(e) => setInviteQuery(e.target.value)}
-                            placeholder="Search peopleâ€¦"
+                            placeholder="Search people…"
                             aria-label="Search people to invite"
                           />
                         </div>
@@ -1868,10 +1899,10 @@ export default function MessagesPage() {
               {taskDraft && (
                 <div className="task-confirm">
                   <span className="task-confirm-label">
-                    <CheckSquare size={14} /> Create task <strong>â€œ{taskDraft}â€</strong> in
+                    <CheckSquare size={14} /> Create task <strong>“{taskDraft}”</strong> in
                   </span>
                   {taskBoards.length === 0 ? (
-                    <span className="muted-note">no editable boards â€” create one first</span>
+                    <span className="muted-note">no editable boards — create one first</span>
                   ) : (
                     <select value={taskBoard} onChange={(e) => setTaskBoard(e.target.value)} aria-label="Board">
                       {taskBoards.map((b) => (
@@ -1966,7 +1997,7 @@ export default function MessagesPage() {
                       title="Attach a file (max 8 MB)"
                       aria-label="Attach a file"
                     >
-                      {uploading ? "â€¦" : <Paperclip size={14} />}
+                      {uploading ? "…" : <Paperclip size={14} />}
                     </button>
                   </div>
                   <textarea
@@ -2012,7 +2043,7 @@ export default function MessagesPage() {
                   />
                   <div className="compose-foot">
                     <span className="compose-hint">
-                      <strong>Enter</strong> to send Â· <strong>Shift+Enter</strong> for a new line Â·
+                      <strong>Enter</strong> to send · <strong>Shift+Enter</strong> for a new line ·
                       /task /meet
                     </span>
                     <button className="btn-primary sm" onClick={() => send()} disabled={!draft.trim()}>
