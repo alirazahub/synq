@@ -7,8 +7,8 @@ notifications together in a single, fast, real-time workspace. No more paying
 for four tools, switching between five tabs, or losing decisions in the gaps
 between apps.
 
-**Live demo:** [liveboard-web.vercel.app](https://liveboard-web.vercel.app) ·
-Sign in with `ali@acme.dev` / `password123` to explore a fully populated workspace.
+**Live demo:** [synq.aliraza.fr](https://synq.aliraza.fr) ·
+Sign in with `ali@acme.dev`, `sara@acme.dev` / `password123` to explore a fully populated workspace.
 
 ---
 
