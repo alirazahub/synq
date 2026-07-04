@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { AppNotification } from "@liveboard/shared";
+import type { AppNotification } from "@synq/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders, getToken } from "../lib/auth";
 import { getAppSocket } from "../lib/app-socket";

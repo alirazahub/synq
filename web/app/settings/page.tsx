@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import type { Account, UserStatus } from "@liveboard/shared";
+import type { Account, UserStatus } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders, setToken } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";

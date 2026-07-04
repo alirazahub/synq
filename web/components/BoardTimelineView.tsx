@@ -1,6 +1,6 @@
 "use client";
 import { useMemo } from "react";
-import type { Board } from "@liveboard/shared";
+import type { Board } from "@synq/shared";
 
 const DAY_MS = 86_400_000;
 

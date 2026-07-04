@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { orgOf } from "@liveboard/shared";
+import { orgOf } from "@synq/shared";
 import { MemoryStore } from "./store.js";
 
 describe("orgOf", () => {

@@ -1,5 +1,5 @@
 "use client";
-import type { BoardMember, Card } from "@liveboard/shared";
+import type { BoardMember, Card } from "@synq/shared";
 import { CheckSquare, Lock, MessageSquare } from "lucide-react";
 import { colorForId, formatDueDate, initials, isOverdue } from "../lib/format";
 

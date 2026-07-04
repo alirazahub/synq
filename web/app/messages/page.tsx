@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Wordmark } from "../../components/Logo";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Attachment, Conversation, DirectMessage, OrgPerson } from "@liveboard/shared";
+import type { Attachment, Conversation, DirectMessage, OrgPerson } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { getAppSocket } from "../../lib/app-socket";

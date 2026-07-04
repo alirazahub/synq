@@ -33,7 +33,7 @@ automatically on first boot, so no migration step is needed.
 ## 2. API server — Render (10 min)
 
 1. Sign up at [render.com](https://render.com) with your GitHub account.
-2. **New → Blueprint** and select the `alirazahub/liveboard` repo. Render reads
+2. **New → Blueprint** and select the `alirazahub/synq` repo. Render reads
    `render.yaml` from the repo root and pre-fills everything (free plan, health
    check, start command).
 3. When prompted for environment variables:
@@ -55,10 +55,10 @@ Koyeb's free tier works without a card when it can verify you automatically —
 signing up with GitHub SSO usually does the trick.
 
 1. Sign up at [koyeb.com](https://www.koyeb.com) with GitHub.
-2. **Create Web Service → GitHub** → pick the `liveboard` repo, branch `main`.
+2. **Create Web Service → GitHub** → pick the `synq` repo, branch `main`.
 3. Configure:
    - **Build command**: `npm ci`
-   - **Run command**: `npm run start -w liveboard-server`
+   - **Run command**: `npm run start -w synq-server`
    - **Instance**: Free (Frankfurt or Washington D.C.)
    - **Health check path**: `/health` (leave the port at Koyeb's default — the
      server reads `PORT` from the environment)
@@ -78,7 +78,7 @@ signing up with GitHub SSO usually does the trick.
 ## 3. Web app — Vercel (5 min)
 
 1. Sign up at [vercel.com](https://vercel.com) with GitHub.
-2. **Add New → Project** and import `alirazahub/liveboard`.
+2. **Add New → Project** and import `alirazahub/synq`.
 3. In the import screen:
    - **Root Directory** → set to `web` (Vercel detects the npm workspace and
      installs from the repo root automatically).
@@ -89,7 +89,7 @@ signing up with GitHub SSO usually does the trick.
      | ------------------------ | ------------------------------------------ |
      | `NEXT_PUBLIC_SOCKET_URL` | `https://youngest-cyndie-alirazahub-3fec3e17.koyeb.app` (from step 2, **no trailing slash**) |
 
-4. Click **Deploy**. You'll get a URL like `https://liveboard-web.vercel.app`.
+4. Click **Deploy**. You'll get a URL like `https://synq-web.vercel.app`.
 
 ---
 
@@ -98,9 +98,9 @@ signing up with GitHub SSO usually does the trick.
 Back in Render → your service → **Environment**:
 
 - Set `CORS_ORIGINS` to your Vercel URL, e.g.
-  `https://liveboard-web.vercel.app`
+  `https://synq-web.vercel.app`
   (comma-separate if you want to keep localhost too:
-  `https://liveboard-web.vercel.app,http://localhost:3000`).
+  `https://synq-web.vercel.app,http://localhost:3000`).
 
 Save — Render redeploys automatically. Once it's live, open the Vercel URL,
 register an account, and everything (boards, chat, meetings, notifications)
@@ -115,8 +115,8 @@ machine:
 
 ```powershell
 $env:DATABASE_URL = "<your neon connection string>"
-npm run seed -w liveboard-server        # core users + boards
-npm run seed:more -w liveboard-server   # extra acme.dev data
+npm run seed -w synq-server        # core users + boards
+npm run seed:more -w synq-server   # extra acme.dev data
 ```
 
 All seeded accounts use the password `password123`.

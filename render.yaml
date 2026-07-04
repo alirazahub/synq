@@ -7,7 +7,7 @@ services:
     plan: free
     region: frankfurt # pick the region closest to you
     buildCommand: npm ci
-    startCommand: npm run start -w liveboard-server
+    startCommand: npm run start -w synq-server
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV

@@ -66,7 +66,7 @@ import {
   type Reminder,
   type ServerToClientEvents,
   type User,
-} from "@liveboard/shared";
+} from "@synq/shared";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { createStore, type UserRecord } from "./store.js";
@@ -539,7 +539,7 @@ app.get("/api/boards/:id/export", async (req, res) => {
   if (!board) return res.status(404).json({ error: "Board not found" });
   const role = resolveRole(board, readBearer(req));
   if (!role) return res.status(403).json({ error: "No access to this board" });
-  res.setHeader("Content-Disposition", `attachment; filename="liveboard-${board.id}.json"`);
+  res.setHeader("Content-Disposition", `attachment; filename="synq-${board.id}.json"`);
   res.json(board);
 });
 
@@ -2212,7 +2212,7 @@ function listenWithRetry(attempt = 0) {
       throw err;
     }
   });
-  httpServer.listen(config.PORT, () => logger.info(`liveboard server on :${config.PORT}`));
+  httpServer.listen(config.PORT, () => logger.info(`synq server on :${config.PORT}`));
 }
 listenWithRetry();
 

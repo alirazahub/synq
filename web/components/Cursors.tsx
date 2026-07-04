@@ -1,5 +1,5 @@
 "use client";
-import type { User } from "@liveboard/shared";
+import type { User } from "@synq/shared";
 
 export function Cursors({
   others,

@@ -91,7 +91,7 @@ token-based sessions; every request is validated server-side.
 
 ## See it in action
 
-1. Open the [live demo](https://liveboard-web.vercel.app) and sign in as
+1. Open the [live demo](https://synq-web.vercel.app) and sign in as
    `ali@acme.dev` / `password123` (organization superadmin).
 2. Check the **Today dashboard**, then open **Messages** — try `/meet` in any
    conversation to start a video meeting.

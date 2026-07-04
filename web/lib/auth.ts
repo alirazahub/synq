@@ -1,4 +1,4 @@
-import type { Account } from "@liveboard/shared";
+import type { Account } from "@synq/shared";
 import { SOCKET_URL } from "./socket";
 
 const TOKEN_KEY = "lb-token";

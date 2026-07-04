@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Wordmark } from "../../components/Logo";
 import { useEffect, useMemo, useState } from "react";
-import type { OrgEvent } from "@liveboard/shared";
+import type { OrgEvent } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";

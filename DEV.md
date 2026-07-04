@@ -12,8 +12,8 @@ Zod · JWT · PostgreSQL (JSONB) · Redis · WebRTC · Vitest · Docker
 ## Repository layout
 
 ```
-liveboard/               npm workspaces monorepo (product name: Synq)
-├── shared/              @liveboard/shared — domain types, Zod schemas, socket event maps
+synq/               npm workspaces monorepo (product name: Synq)
+├── shared/              @synq/shared — domain types, Zod schemas, socket event maps
 ├── server/              Express + Socket.io API: auth, boards, chat, meetings,
 │                        calendar, notifications, admin, seeders, unit tests
 ├── web/                 Next.js app — all pages, components, hooks
@@ -41,7 +41,7 @@ lost on restart.
 
 ```bash
 docker compose up --build          # Postgres + Redis + API on :4000
-npm run dev -w liveboard-web       # web on :3000
+npm run dev -w synq-web       # web on :3000
 ```
 
 ### Option B — your own Postgres/Redis
@@ -69,9 +69,9 @@ Three seeders build a realistic `acme.dev` organization (all passwords are
 `password123`; `ali@acme.dev` is the org superadmin):
 
 ```bash
-npm run seed -w liveboard-server        # 8 users, boards, channels, calendar
-npm run seed:more -w liveboard-server   # +4 users, +3 boards, more chats/events
-npm run seed:chat -w liveboard-server   # ~330-message DM history (tests chat pagination)
+npm run seed -w synq-server        # 8 users, boards, channels, calendar
+npm run seed:more -w synq-server   # +4 users, +3 boards, more chats/events
+npm run seed:chat -w synq-server   # ~330-message DM history (tests chat pagination)
 ```
 
 Each seeder is idempotent — it refuses to run twice. They use `DATABASE_URL`
@@ -92,7 +92,7 @@ not to point them at production by accident).
 
 ```
  Browser (Next.js)
-    │  typed Socket.io events + REST (shared TS contracts from @liveboard/shared)
+    │  typed Socket.io events + REST (shared TS contracts from @synq/shared)
     ▼
  API server (Node/Express + Socket.io)
     ├── JWT auth (socket handshake + REST bearer), role checks on every event

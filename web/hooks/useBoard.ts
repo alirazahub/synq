@@ -10,7 +10,7 @@ import type {
   LinkAccess,
   ServerError,
   User,
-} from "@liveboard/shared";
+} from "@synq/shared";
 import { createSocket, type AppSocket } from "../lib/socket";
 import { getIdentity } from "../lib/identity";
 import { getToken } from "../lib/auth";

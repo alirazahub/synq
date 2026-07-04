@@ -4,7 +4,7 @@ import { Wordmark } from "../../../components/Logo";
 import { Sk } from "../../../components/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import type { Meeting } from "@liveboard/shared";
+import type { Meeting } from "@synq/shared";
 import { SOCKET_URL } from "../../../lib/socket";
 import { authHeaders } from "../../../lib/auth";
 import { useAuth } from "../../../hooks/useAuth";

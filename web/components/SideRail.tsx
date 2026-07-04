@@ -2,7 +2,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AlarmClock, CheckSquare, Info, ShieldCheck, SquareKanban, Video } from "lucide-react";
-import type { Account } from "@liveboard/shared";
+import type { Account } from "@synq/shared";
 import { useNotifications } from "../hooks/useNotifications";
 import { useMessageAlerts, type MessageToast } from "../hooks/useMessageAlerts";
 import { AccountMenu } from "./AccountMenu";

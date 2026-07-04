@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, type DragEvent } from "react";
-import type { Board, Card, Column as ColumnType } from "@liveboard/shared";
+import type { Board, Card, Column as ColumnType } from "@synq/shared";
 import { CardItem } from "./CardItem";
 
 export interface DragPayload {

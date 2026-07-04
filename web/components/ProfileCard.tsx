@@ -12,7 +12,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import type { OrgRole, UserStatus } from "@liveboard/shared";
+import type { OrgRole, UserStatus } from "@synq/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
 import { Avatar } from "./Avatar";

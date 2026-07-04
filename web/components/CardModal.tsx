@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Lock, LockOpen } from "lucide-react";
-import type { BoardMember, Card, CardColor, CardPatch, CardPriority } from "@liveboard/shared";
+import type { BoardMember, Card, CardColor, CardPatch, CardPriority } from "@synq/shared";
 import { colorForId, initials, timeAgo } from "../lib/format";
 
 const COLORS: CardColor[] = ["cyan", "violet", "amber", "rose", "emerald", "slate"];

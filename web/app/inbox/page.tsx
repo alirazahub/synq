@@ -17,7 +17,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import type { AppNotification } from "@liveboard/shared";
+import type { AppNotification } from "@synq/shared";
 import { useAuth } from "../../hooks/useAuth";
 import { useNotifications } from "../../hooks/useNotifications";
 import { SideRail } from "../../components/SideRail";

@@ -1,5 +1,5 @@
 {
-  "name": "liveboard",
+  "name": "synq",
   "version": "2.0.0",
   "private": true,
   "description": "Synq — chat, meetings, task boards and calendar in one real-time workspace (TypeScript monorepo: Next.js web + Socket.io server + shared contracts)",
@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "stack": "powershell -ExecutionPolicy Bypass -File local-stack/start-stack.ps1",
-    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w liveboard-server\" \"npm run dev -w liveboard-web\"",
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w synq-server\" \"npm run dev -w synq-web\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",

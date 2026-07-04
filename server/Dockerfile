@@ -1,5 +1,5 @@
 # Build from the repo root so the shared workspace is available:
-#   docker build -f server/Dockerfile -t liveboard-server .
+#   docker build -f server/Dockerfile -t synq-server .
 FROM node:20-alpine
 WORKDIR /app
 

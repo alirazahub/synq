@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Board } from "@liveboard/shared";
+import type { Board } from "@synq/shared";
 
 export interface PaletteAction {
   id: string;

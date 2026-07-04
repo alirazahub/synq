@@ -1,4 +1,4 @@
-import type { Board } from "@liveboard/shared";
+import type { Board } from "@synq/shared";
 
 const MAX_HISTORY = 30;
 

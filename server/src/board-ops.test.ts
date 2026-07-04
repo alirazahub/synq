@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Board } from "@liveboard/shared";
+import type { Board } from "@synq/shared";
 import * as ops from "./board-ops.js";
 
 const actor = { name: "Tester", color: "#22d3ee" };

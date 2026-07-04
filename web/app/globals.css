@@ -1,4 +1,4 @@
-/* ── LiveBoard design tokens ─────────────────────────────
+/* ── Synq design tokens ─────────────────────────────
    Calm near-black neutrals, lavender for anything live,
    quiet chips and badges everywhere else.              */
 :root {
@@ -1656,7 +1656,7 @@ textarea { resize: vertical; }
 }
 .msg-compose.slack textarea:focus { outline: none; }
 
-/* ═══════════ Messaging sidebar — LiveBoard tokens ═══════════ */
+/* ═══════════ Messaging sidebar — Synq tokens ═══════════ */
 .msg-side.slack-side {
   --sb-bg: var(--surface);
   --sb-hover: var(--surface-2);

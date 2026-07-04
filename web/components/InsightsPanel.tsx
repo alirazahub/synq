@@ -1,6 +1,6 @@
 "use client";
 import { useMemo } from "react";
-import type { Board, CardPriority } from "@liveboard/shared";
+import type { Board, CardPriority } from "@synq/shared";
 
 const PRIORITY_ORDER: CardPriority[] = ["urgent", "high", "medium", "low"];
 const DAY = 86_400_000;

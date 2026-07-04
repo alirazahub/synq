@@ -1,5 +1,5 @@
 "use client";
-import type { ActivityEntry } from "@liveboard/shared";
+import type { ActivityEntry } from "@synq/shared";
 import { timeAgo } from "../lib/format";
 
 export function ActivityFeed({

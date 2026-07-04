@@ -4,7 +4,7 @@
  * group chats and DMs with threads/reactions/mentions, a calendar of past and
  * future meetings, and notifications with unread state.
  *
- * Run:  npm run seed -w liveboard-server
+ * Run:  npm run seed -w synq-server
  * Safe: refuses to run twice (checks for ali@acme.dev).
  *
  * Sign in afterwards with any of the seeded accounts — password for all:
@@ -27,7 +27,7 @@ import type {
   Conversation,
   DirectMessage,
   OrgEvent,
-} from "@liveboard/shared";
+} from "@synq/shared";
 
 const ORG = "acme.dev";
 const PASSWORD = "password123";
@@ -555,7 +555,7 @@ async function main() {
   const dmDavid = makeConv("dm", "", "", ["ali", "david"], "ali", 5);
 
   const generalMsgs = buildMessages(general.id, [
-    { who: "ali", text: "Welcome everyone to LiveBoard! This is our new home for boards, chat and meetings.", t: [-9, 9, 5] },
+    { who: "ali", text: "Welcome everyone to Synq! This is our new home for boards, chat and meetings.", t: [-9, 9, 5] },
     { who: "emma", text: "Loving it already 🎉", t: [-9, 9, 12], reactions: [["🎉", ["sara", "omar", "david"]]] },
     { who: "omar", text: "Reminder: sprint planning moved to *Tuesday 11:00* this week.", t: [-7, 10, 30] },
     { who: "sara", text: "New brand colors are live in Figma — thoughts welcome in #design.", t: [-6, 14, 2] },
