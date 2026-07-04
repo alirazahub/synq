@@ -8,6 +8,7 @@
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed.ts",
     "seed:more": "tsx src/seed-more.ts",
+    "seed:chat": "tsx src/seed-chat.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
