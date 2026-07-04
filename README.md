@@ -1,164 +1,116 @@
-# LiveBoard — real-time collaborative kanban
+# Synq — one workspace for everything your team does
 
-Multiplayer kanban with **accounts, role-based sharing, invites, in-app chat, live cursors, presence, instant sync, undo/redo and a full activity trail** across every connected client. Open a board in two tabs and watch them mirror each other.
+**Chat like Slack. Meet like Google Meet. Plan like Jira. All in one place — Synq.**
 
-**Live demo:** _add your link_ · **Stack:** TypeScript · Next.js 15 · React 19 · Socket.io · Node/Express · Zod · JWT · Redis · PostgreSQL · Vitest · Docker
+Synq brings your team's conversations, video meetings, task boards, calendar and
+notifications together in a single, fast, real-time workspace. No more paying
+for four tools, switching between five tabs, or losing decisions in the gaps
+between apps.
 
-## Features
+**Live demo:** [liveboard-web.vercel.app](https://liveboard-web.vercel.app) ·
+Sign in with `ali@acme.dev` / `password123` to explore a fully populated workspace.
 
-**App shell & flow**
+---
 
-- Marketing landing page for visitors (feature grid, how-it-works, live demo CTA) — signing in swaps it for a **Today dashboard**: date header with a live "N boards · N tasks due · N threads waiting" summary, an *Up next* hero card (your most urgent assigned task), my-tasks-due list, needs-your-reply threads, boards with role badges and template-picker board creation
-- **Icon side rail** navigation (Home / Inbox / Messages) with a live unread dot and an account menu (identity, org badge, quick links, sign out) — consistent across signed-in pages
-- **Search everything** — one search box over your boards, assigned tasks, conversations and org people, with grouped, navigable results
-- **Inbox** (`/inbox`) — notifications split into *Needs you* (invites, group adds, calls — with Review/Open/Join actions) and *FYI*, plus one-click clear
-- `GET /api/me/tasks` aggregates your assigned cards across every board (due-date first, then priority) to power the dashboard
-- Auth page with a split pitch/form layout, `?mode=register` deep link, live "you'll join @domain" hint, and an already-signed-in redirect
-- Signing out drops the personal notification socket and returns you to the landing page
+## Why teams choose Synq
 
-**Accounts & sharing**
+**Everything in one place.** A message becomes a task with `/task`. A chat
+becomes a meeting with `/meet`. A due date becomes a reminder on your calendar
+and a notification in your inbox. Work flows between conversation, decision and
+execution without ever leaving Synq.
 
-- Email/password accounts — scrypt-hashed passwords, JWT sessions, login rate limiting
-- Role-based authorization per board: **owner / editor / viewer**, enforced on every socket event
-- Invite links (role baked into the token) and direct invites by email
-- Link access setting: members only, anyone-with-link can view, or edit — guests welcome on link-shared boards
-- Live enforcement: promoting someone applies instantly; removed members are kicked from open sessions in real time
-- Undo can never time-travel security: membership and sharing settings are excluded from history restores
+**Truly real-time.** Every board, chat and dashboard updates live for everyone,
+instantly. Two people can drag the same card, type in the same thread or join
+the same call — Synq keeps everyone in sync, always.
 
-**Organizations & messaging**
+**One org, zero setup.** Everyone with your company email domain automatically
+lands in the same workspace. Invite by link, assign a role, done.
 
-- Organizations by email domain — everyone `@gmail.com` (or `@acme.io`, …) forms one org automatically
-- People directory (`/messages`) listing everyone in your org, with one-click DMs
-- Direct messages and named group chats, org-scoped and delivered in real time to every open tab
-- File & image sharing (up to 8 MB): images preview inline, other files download as chips; only server-issued upload URLs are accepted
-- Emoji picker in the composer and Slack-style emoji reactions on any message (toggle, live-synced, hover to see who reacted)
-- Clickable links in messages (XSS-safe rendering)
-- **Video/audio calls** in any DM or group chat — WebRTC mesh (up to 8 people): media flows peer-to-peer, the server only relays signaling; mic/cam toggles, live "call in progress" badges, and a call notification to every member
-- Real-time in-app notifications (🔔 bell on every page): board invites, group-chat adds, and messages received while offline — pushed live over the personal socket room and persisted (last 50)
-- Direct email board invites are restricted to your organization; invite links still work for anyone
+**Free to run.** The entire platform deploys on free-tier cloud services —
+perfect for startups, student teams and side projects.
 
-**Collaboration**
+---
 
-- In-app chat per board (persisted, capped at 200 messages, unread badge, typing indicators)
-- Live cursors with name tags (volatile packets, ~30fps throttle)
-- Card-focus presence — see who has a card open, on the card and inside it
-- Presence avatars and online count per board
-- Instant sync of every mutation to all connected clients
-- Optimistic drag & drop — moves apply locally before the server round-trip; the authoritative echo confirms or corrects
-- Automatic state resync on reconnect
+## What's inside
 
-**Kanban**
+### 💬 Messaging — a full Slack-style hub
+Channels, group chats and direct messages, organized in a familiar sidebar.
+Threads keep discussions tidy; @mentions, emoji reactions, message editing,
+file and image sharing, typing indicators, unread badges and full message
+search make sure nothing slips. Presence dots show who's online, away — or
+busy in a meeting.
 
-- Multiple boards with shareable URLs (`/board/<id>`) — create, join by ID, my-boards + recent-boards lists
-- Board templates: kanban, sprint, retro, blank
-- Cards: title, description, color, priority, due dates, labels, comments, checklists with progress bars
-- **Task assignment** — assign board members to cards (avatar stacks on cards); the owner assigns anyone, editors claim/release tasks themselves; removing a member auto-strips their assignments
-- **Card locking** — lock a card to its assignees: only they (or the owner) can edit, move, or delete it, enforced server-side; comments stay open for discussion; undo/redo can never bypass a lock
-- Assignee filter — "My tasks", unassigned, or per member; workload chart (cards + overdue per member) in Insights
-- Precise drag & drop — drop a card at an exact position, with a live drop indicator
-- Columns: create, rename (double-click), reorder, delete, soft WIP limits (over-limit warns in red)
-- Command palette (`Ctrl+K`) — fuzzy card search + quick actions
-- Insights panel — cards per column, priority breakdown, workload per member, overdue/due-soon, checklist progress, activity rate
-- Board rename, search + priority filtering, JSON export
+### 🎥 Meetings — video calls without the third-party license
+Start an instant meeting or schedule one for later, right from any chat with
+`/meet`, or from the dedicated Meet home. A Google Meet-style experience: a
+lobby to check your camera and microphone before joining, screen sharing,
+speaker/grid layouts, and busy indicators so teammates know you're on a call.
+Calls run peer-to-peer for privacy and low latency.
 
-**Engineering**
+### 📋 Task boards — visual project management
+Kanban boards with columns, WIP limits, priorities, labels, due dates,
+checklists, comments and file-rich cards. Assign tasks to teammates, lock
+sensitive cards to their owners, filter by assignee, and undo any mistake —
+even across users. Templates (sprint, retro, kanban) get a new project moving
+in seconds.
 
-- **Shared TypeScript contracts** — one `@liveboard/shared` package types both socket ends; Zod validates every client payload on the server
-- **Server-authoritative state with undo/redo** — snapshot ring buffer per board; an undo is just the next authoritative broadcast, so it is race-free by construction
-- **Rate limiting** — token buckets per socket (separate budgets for mutations and cursor packets)
-- **Activity log** — capped, newest-first, streamed live to an activity feed
-- **Observability** — structured logging, `/health` and `/metrics` endpoints
-- **Unit-tested domain core** — board operations are pure functions covered by Vitest
-- Light/dark theme, keyboard shortcuts (`Ctrl+Z`, `Ctrl+Shift+Z`, `/` to search), graceful shutdown, Dockerized
+### 📅 Calendar & reminders
+A week view of your meetings, task deadlines and personal reminders. Click any
+slot to add a task or reminder; click any event for its details. When the time
+comes, Synq notifies you — in-app toast, inbox entry, sound and desktop
+notification.
 
-## Architecture
+### 🏠 Today dashboard
+Sign in and see exactly what your day looks like: the next meeting with a
+one-click join button, tasks due, threads that need your reply, and a universal
+search across boards, tasks, people and conversations.
 
-```
- Browser (Next.js on Vercel)
-    │  WebSocket (typed Socket.io events, shared TS contracts)
-    ▼
- Socket.io server (Node/Express, Railway/Fly)
-    ├── JWT auth (socket handshake + REST bearer), role checks on every event
-    ├── Zod validation + token-bucket rate limiting per socket
-    ├── Board ops engine (pure, unit-tested) + undo/redo snapshots
-    ├── Redis pub/sub adapter   → horizontal scaling across instances
-    └── PostgreSQL (JSONB)      → boards, users, invites, chats; debounced writes
-```
+### 📊 Insights & analytics
+Per-board insights (workload per member, overdue items, priority breakdown)
+and an organization-wide overview page for spotting bottlenecks before they
+become problems.
 
-Design decisions worth reading in the code:
+### 🔐 Roles, admin & security
+Role-based access on every board (owner / editor / viewer) enforced on every
+single action. Organization superadmins get a dedicated admin console for user
+management. Accounts are protected with industry-standard password hashing and
+token-based sessions; every request is validated server-side.
 
-- **Authoritative server state.** Every mutation rebroadcasts the full board, so two users dragging the same card resolve deterministically — no client-side merge bugs. Undo/redo builds on the same principle: restoring a snapshot is just another authoritative broadcast.
-- **Graceful degradation.** No `DATABASE_URL`? In-memory store. No `REDIS_URL`? Single-instance mode. The app runs in one command and upgrades to production infra via env vars only.
-- **Debounced persistence.** Rapid drag events coalesce into one Postgres write per 400ms per board.
-- **Volatile cursor packets.** Cursor moves use `socket.volatile` (drop-if-congested), client-side throttling at ~30fps, and their own rate-limit bucket — presence never contends with data.
-- **Validation at the boundary.** Every socket event is parsed with Zod before it touches domain logic; invalid or over-limit traffic is counted in `/metrics`.
+---
 
-## Project layout
+## Who it's for
 
-```
-liveboard/            npm workspaces monorepo
-├── shared/           @liveboard/shared — domain types + Zod schemas + socket event maps
-├── server/           Socket.io server: board ops, history, rate limits, REST API, tests
-├── web/              Next.js app: home + board pages, components, hooks
-├── docker-compose.yml   Postgres + Redis + server, one command
-└── .github/workflows/   CI: typecheck, tests, web build, Docker build
-```
+| Team | How Synq helps |
+| ---- | -------------- |
+| **Startups** | Replace 3–4 SaaS subscriptions with one free, self-hosted workspace |
+| **Product & engineering teams** | Sprint boards, standup meetings and incident channels in one tool |
+| **Agencies** | A separate board per client, chat per project, meetings with anyone via a link |
+| **Student & OSS teams** | Free hosting, zero-friction onboarding by email domain |
 
-## Run locally (zero setup)
+---
 
-```bash
-npm install
-npm run dev        # server on :4000 (in-memory) + web on :3000, concurrently
-```
+## See it in action
 
-Open http://localhost:3000 in two windows.
+1. Open the [live demo](https://liveboard-web.vercel.app) and sign in as
+   `ali@acme.dev` / `password123` (organization superadmin).
+2. Check the **Today dashboard**, then open **Messages** — try `/meet` in any
+   conversation to start a video meeting.
+3. Open a **board** in two browser windows and drag the same card — watch both
+   stay in sync.
+4. Visit the **Calendar**, click a slot, and set a reminder a minute from now.
 
-### Full stack with Postgres + Redis
+More demo accounts: `sara@acme.dev`, `omar@acme.dev`, `emma@acme.dev` … (all
+`password123`).
 
-```bash
-docker compose up --build          # server on :4000 with persistence + scaling
-npm run dev -w liveboard-web       # web on :3000
-```
+---
 
-### Scripts
+## For developers & operators
 
-| Command                     | What it does                              |
-| --------------------------- | ----------------------------------------- |
-| `npm run dev`               | Server + web together with live reload    |
-| `npm test`                  | Vitest unit tests (domain core, history, rate limiter) |
-| `npm run typecheck`         | Strict TypeScript across all workspaces   |
-| `npm run build`             | Production builds                         |
+- **[DEV.md](./DEV.md)** — architecture, local setup, seeding demo data,
+  scripts, testing and the contribution workflow.
+- **[DEPLOY.md](./DEPLOY.md)** — step-by-step free-tier deployment
+  (Vercel + Koyeb/Render + Neon).
 
-## HTTP API
-
-| Endpoint                          | Auth     | Description                                    |
-| --------------------------------- | -------- | ---------------------------------------------- |
-| `POST /api/auth/register`         | —        | Create an account, returns `{ token, account }`|
-| `POST /api/auth/login`            | —        | Sign in, returns `{ token, account }`          |
-| `GET /api/auth/me`                | Bearer   | Current account                                |
-| `GET /api/boards`                 | Bearer   | Boards you own or joined (with your role)      |
-| `POST /api/boards`                | Bearer   | Create a board (you become owner)              |
-| `POST /api/boards/:id/invites`    | Owner    | Create an invite link, or add a user by email  |
-| `GET /api/invites/:token`         | —        | Preview an invite (board name + role)          |
-| `POST /api/invites/:token/accept` | Bearer   | Join the board with the invite's role          |
-| `GET /api/boards/:id/export`      | Access   | Download the board as JSON                     |
-| `GET /health`                     | —        | Liveness + uptime                              |
-| `GET /metrics`                    | —        | Connections, mutations, rate-limit counters    |
-
-All real-time traffic runs over typed Socket.io events — see `shared/src/types.ts` for the full event contract.
-
-## Deploy
-
-The full system deploys for free on Vercel (web) + Render (server, via the
-`render.yaml` blueprint) + Neon (Postgres). Step-by-step instructions live in
-[DEPLOY.md](./DEPLOY.md).
-
-## Test it
-
-- `npm test` — 48 unit tests over the board ops engine, checklists/WIP/templates, membership rules, auth utils, undo history and rate limiter.
-- Two tabs, drag the same card simultaneously → both converge to the server's ordering.
-- Create an account, make a board, copy a viewer invite link into an incognito window → the second account joins read-only; promote them to editor from the Members panel and watch their UI unlock live.
-- Remove a member while they have the board open → they are kicked instantly.
-- Press `Ctrl+Z` after someone else's change → everyone sees the undo (server-side history) — but sharing settings never revert.
-- Spam actions → the server answers with a rate-limit toast; `/metrics` counts it.
-- Kill Redis in a multi-instance deploy → app degrades to per-instance rooms, no crash.
+Synq is a TypeScript monorepo: Next.js 15 + React 19 on the front,
+Node/Express + Socket.io on the back, PostgreSQL for persistence, Redis for
+scale-out, WebRTC for calls.

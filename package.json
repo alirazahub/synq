@@ -2,7 +2,7 @@
   "name": "liveboard",
   "version": "2.0.0",
   "private": true,
-  "description": "Real-time collaborative kanban — TypeScript monorepo (Next.js web + Socket.io server + shared contracts)",
+  "description": "Synq — chat, meetings, task boards and calendar in one real-time workspace (TypeScript monorepo: Next.js web + Socket.io server + shared contracts)",
   "workspaces": [
     "shared",
     "server",
