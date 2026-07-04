@@ -3,7 +3,7 @@
  * 4 new hires, 3 new boards (~35 more cards), new channels/group/DMs, fresh
  * messages appended to the existing channels, and 3 more weeks of calendar.
  *
- * Run:  npm run seed:more -w liveboard-server
+ * Run:  npm run seed:more -w synq-server
  * Safe: requires seed.ts to have run; refuses to run twice (checks hassan@).
  */
 import { config } from "./config.js";
@@ -20,7 +20,7 @@ import type {
   Conversation,
   DirectMessage,
   OrgEvent,
-} from "@liveboard/shared";
+} from "@synq/shared";
 
 const ORG = "acme.dev";
 const PASSWORD = "password123";
@@ -252,7 +252,7 @@ async function main() {
   for (const key of EXISTING) {
     const user = await store.getUserByEmail(`${key}@${ORG}`);
     if (!user) {
-      console.error(`Missing ${key}@${ORG} — run "npm run seed -w liveboard-server" first.`);
+      console.error(`Missing ${key}@${ORG} — run "npm run seed -w synq-server" first.`);
       await store.close();
       process.exit(1);
     }

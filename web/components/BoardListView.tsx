@@ -1,6 +1,6 @@
 "use client";
 import { Lock } from "lucide-react";
-import type { Board } from "@liveboard/shared";
+import type { Board } from "@synq/shared";
 import { colorForId, initials } from "../lib/format";
 
 /** Spreadsheet-style view of the board: every card as a row, grouped by column. */

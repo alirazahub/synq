@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Wordmark } from "../../components/Logo";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { orgOf, type BoardTemplate } from "@liveboard/shared";
+import { orgOf, type BoardTemplate } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";

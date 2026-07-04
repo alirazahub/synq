@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import type { Board, LinkAccess, User } from "@liveboard/shared";
+import type { Board, LinkAccess, User } from "@synq/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
 

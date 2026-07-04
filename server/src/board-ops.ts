@@ -11,7 +11,7 @@ import type {
   Comment,
   LinkAccess,
   User,
-} from "@liveboard/shared";
+} from "@synq/shared";
 import { newId } from "./ids.js";
 
 const MAX_ACTIVITY = 60;
@@ -43,7 +43,7 @@ const TEMPLATE_COLUMNS: Record<BoardTemplate, string[]> = {
   blank: ["Tasks"],
 };
 
-function makeCard(title: string, color: CardColor, createdBy = "LiveBoard"): Card {
+function makeCard(title: string, color: CardColor, createdBy = "Synq"): Card {
   const now = Date.now();
   return {
     id: newId("c"),

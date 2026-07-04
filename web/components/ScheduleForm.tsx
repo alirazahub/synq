@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
-import type { OrgEvent, OrgPerson } from "@liveboard/shared";
+import type { OrgEvent, OrgPerson } from "@synq/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
 

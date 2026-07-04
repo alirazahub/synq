@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Wordmark } from "./Logo";
-import type { Account } from "@liveboard/shared";
+import type { Account } from "@synq/shared";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 import { AccountMenu } from "./AccountMenu";

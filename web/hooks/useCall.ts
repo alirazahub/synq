@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CallPeerInfo, CallSignalData } from "@liveboard/shared";
+import type { CallPeerInfo, CallSignalData } from "@synq/shared";
 import { getAppSocket } from "../lib/app-socket";
 
 export interface RemotePeer {

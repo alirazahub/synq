@@ -26,7 +26,7 @@ jobs:
         run: npm test
 
       - name: Build web
-        run: npm run build -w liveboard-web
+        run: npm run build -w synq-web
         env:
           NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
 
@@ -35,4 +35,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build server image
-        run: docker build -f server/Dockerfile -t liveboard-server .
+        run: docker build -f server/Dockerfile -t synq-server .

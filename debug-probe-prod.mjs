@@ -1,7 +1,7 @@
 // Long-task probe against the DEPLOYED app (Vercel web + Koyeb API).
 import { chromium } from "playwright-core";
 
-const WEB = "https://liveboard-web.vercel.app";
+const WEB = "https://synq-web.vercel.app";
 const API = "https://youngest-cyndie-alirazahub-3fec3e17.koyeb.app";
 
 console.log("waking API ...");

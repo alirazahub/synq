@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Board } from "@liveboard/shared";
-import { roleAtLeast } from "@liveboard/shared";
+import type { Board } from "@synq/shared";
+import { roleAtLeast } from "@synq/shared";
 import * as ops from "./board-ops.js";
 
 const actor = { name: "Owner", color: "#22d3ee" };

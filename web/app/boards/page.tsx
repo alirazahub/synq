@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ClipboardList, Plus, Search, X } from "lucide-react";
-import type { BoardTemplate } from "@liveboard/shared";
+import type { BoardTemplate } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";

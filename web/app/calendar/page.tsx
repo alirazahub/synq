@@ -12,7 +12,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import type { OrgEvent, Reminder } from "@liveboard/shared";
+import type { OrgEvent, Reminder } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";

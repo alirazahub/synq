@@ -13,7 +13,7 @@ import type {
   OrgRole,
   Reminder,
   UserStatus,
-} from "@liveboard/shared";
+} from "@synq/shared";
 import { logger } from "./logger.js";
 
 export interface UserRecord {

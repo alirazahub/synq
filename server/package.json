@@ -1,5 +1,5 @@
 {
-  "name": "liveboard-server",
+  "name": "synq-server",
   "version": "2.0.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@liveboard/shared": "*",
+    "@synq/shared": "*",
     "@socket.io/redis-adapter": "^8.3.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",

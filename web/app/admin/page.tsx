@@ -11,7 +11,7 @@ import {
   Users,
   Wifi,
 } from "lucide-react";
-import { orgOf, type OrgRole, type UserStatus } from "@liveboard/shared";
+import { orgOf, type OrgRole, type UserStatus } from "@synq/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";

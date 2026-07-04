@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage } from "@liveboard/shared";
+import type { ChatMessage } from "@synq/shared";
 import { timeAgo } from "../lib/format";
 
 export function ChatPanel({

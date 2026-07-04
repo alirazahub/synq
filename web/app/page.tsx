@@ -8,7 +8,7 @@ import {
   type Conversation,
   type OrgEvent,
   type OrgPerson,
-} from "@liveboard/shared";
+} from "@synq/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
 import { useAuth } from "../hooks/useAuth";

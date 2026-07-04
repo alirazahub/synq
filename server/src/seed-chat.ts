@@ -3,13 +3,13 @@
  * hundreds of realistic work messages spread over the past ~5 weeks, including
  * reactions, edits and thread replies. Built to exercise history pagination.
  *
- * Run:  npm run seed:chat -w liveboard-server
+ * Run:  npm run seed:chat -w synq-server
  * Safe: requires seed.ts to have run; skips if the DM already looks flooded.
  */
 import { config } from "./config.js";
 import { createStore } from "./store.js";
 import { newId } from "./ids.js";
-import type { Conversation, DirectMessage } from "@liveboard/shared";
+import type { Conversation, DirectMessage } from "@synq/shared";
 
 const ORG = "acme.dev";
 const DAY = 86_400_000;
@@ -114,7 +114,7 @@ async function main() {
   const ali = await store.getUserByEmail(`ali@${ORG}`);
   const sara = await store.getUserByEmail(`sara@${ORG}`);
   if (!ali || !sara) {
-    console.error(`Missing ali@${ORG} or sara@${ORG} — run "npm run seed -w liveboard-server" first.`);
+    console.error(`Missing ali@${ORG} or sara@${ORG} — run "npm run seed -w synq-server" first.`);
     await store.close();
     process.exit(1);
   }

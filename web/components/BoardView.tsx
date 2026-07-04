@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Wordmark } from "./Logo";
 import { Sk } from "./Skeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Card, CardPriority } from "@liveboard/shared";
+import type { Card, CardPriority } from "@synq/shared";
 import { useBoard } from "../hooks/useBoard";
 import { useAuth } from "../hooks/useAuth";
 import { SOCKET_URL } from "../lib/socket";
@@ -169,7 +169,7 @@ export function BoardView({ boardId }: { boardId: string }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `liveboard-${boardId}.json`;
+      a.download = `synq-${boardId}.json`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {

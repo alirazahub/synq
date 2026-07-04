@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ClipboardList, FlaskConical, MessageSquare, Settings, ShieldCheck } from "lucide-react";
-import { orgOf, type Account } from "@liveboard/shared";
+import { orgOf, type Account } from "@synq/shared";
 import { Avatar } from "./Avatar";
 
 /** Avatar button with a professional account dropdown: identity, org, nav, sign out. */

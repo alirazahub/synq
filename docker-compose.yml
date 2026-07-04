@@ -1,6 +1,6 @@
 # Full local stack: Postgres + Redis + server.
 #   docker compose up --build
-# Then run the web app separately: npm run dev -w liveboard-web
+# Then run the web app separately: npm run dev -w synq-web
 services:
   postgres:
     image: postgres:16-alpine

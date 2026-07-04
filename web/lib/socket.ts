@@ -1,5 +1,5 @@
 import { io, type Socket } from "socket.io-client";
-import type { ClientToServerEvents, ServerToClientEvents } from "@liveboard/shared";
+import type { ClientToServerEvents, ServerToClientEvents } from "@synq/shared";
 
 export type AppSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
