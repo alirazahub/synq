@@ -561,6 +561,10 @@ textarea { resize: vertical; }
 .messages-wrap,
 .shell-main.messages-wrap {
   display: grid; grid-template-columns: 300px 1fr; gap: 0;
+  /* minmax(0, 1fr) pins the single row to the container height; a bare
+     implicit row is auto-sized and grows with long message histories,
+     pushing the composer below the fold and clipping everything. */
+  grid-template-rows: minmax(0, 1fr);
   flex: 1; min-height: 0;
   /* dvh tracks the real visible viewport on mobile (collapsing URL bar);
      without it the composer sits below the fold and the page scrolls. */
@@ -1135,14 +1139,8 @@ textarea { resize: vertical; }
   display: block; text-align: center; padding: 10px; font-size: 12.5px;
   border-top: 1px solid var(--line); text-decoration: none;
 }
-@media (max-width: 760px) {
-  .messages-wrap,
-  .shell-main.messages-wrap { grid-template-columns: 1fr; }
-  .msg-thread { display: none; }
-  .msg-side { border-right: none; }
-  .messages-wrap:has(.conv-item.active) .msg-side { display: none; }
-  .messages-wrap:has(.conv-item.active) .msg-thread { display: flex; }
-}
+/* (Mobile pane switching lives in the media block near the end of this
+   file — it toggles .msg-side/.msg-thread via the .pane-thread class.) */
 .typing-note {
   font-size: 11px; color: var(--text-dim); padding: 4px 16px;
   font-style: italic;
@@ -2555,13 +2553,17 @@ textarea { resize: vertical; }
 
 /* Messages: on phones show either the sidebar or the thread, not both. */
 @media (max-width: 760px) {
+  .messages-wrap,
+  .shell-main.messages-wrap { grid-template-columns: 1fr; }
+  .msg-side { border-right: none; }
   .messages-wrap .msg-side { display: flex; }
   .messages-wrap .msg-thread { display: none; }
   .messages-wrap.pane-thread .msg-side { display: none; }
-  .messages-wrap.pane-thread .msg-thread { display: flex; }
+  .messages-wrap.pane-thread .msg-thread { display: flex; flex-direction: column; }
   .msg-back { display: inline-flex; }
   .msg-thread-head { padding: 10px 12px; }
   .msg-scroll { padding: 12px; }
-  .msg-compose.slack { padding: 8px 10px 12px; }
+  .msg-compose { margin: 8px 10px 12px; }
+  .msg-compose.slack { padding: 8px 10px 12px; margin: 0; }
 }
 @media (max-width: 720px) { .sk-lobby { grid-template-columns: 1fr; max-width: 520px; margin: 0 auto; } }
