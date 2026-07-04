@@ -8,6 +8,7 @@ import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
 import { ThemeToggle } from "../../components/ThemeToggle";
+import { AppSkeleton } from "../../components/Skeleton";
 import { Calendar, ClipboardList, MessageSquare, TrendingUp } from "lucide-react";
 
 const TEMPLATES: { id: BoardTemplate; label: string; desc: string }[] = [
@@ -34,15 +35,7 @@ export default function WelcomePage() {
     return null;
   }
   if (loading || !account) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="cards" />;
   }
 
   const org = orgOf(account.email);

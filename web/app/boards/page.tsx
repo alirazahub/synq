@@ -8,6 +8,7 @@ import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
 import { SideRail } from "../../components/SideRail";
+import { AppSkeleton, Sk } from "../../components/Skeleton";
 import { NotificationBell } from "../../components/NotificationBell";
 import { ThemeToggle } from "../../components/ThemeToggle";
 
@@ -67,15 +68,7 @@ export default function BoardsPage() {
     return null;
   }
   if (loading || !account) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="grid" />;
   }
 
   return (
@@ -111,7 +104,15 @@ export default function BoardsPage() {
 
         <main className="boards-page">
           {boards === null ? (
-            <div className="board-loading"><div className="spinner" /></div>
+            <div className="sk-grid">
+              {Array.from({ length: 6 }, (_, i) => (
+                <div className="sk-card" key={i}>
+                  <Sk w="65%" h={15} />
+                  <Sk w="40%" h={11} />
+                  <Sk h={6} style={{ marginTop: 12, borderRadius: 99 }} />
+                </div>
+              ))}
+            </div>
           ) : boards.length === 0 ? (
             <div className="boards-empty">
               <ClipboardList size={36} />

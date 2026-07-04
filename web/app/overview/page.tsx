@@ -6,6 +6,7 @@ import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
 import { SideRail } from "../../components/SideRail";
+import { AppSkeleton, Sk, SkRows } from "../../components/Skeleton";
 import { NotificationBell } from "../../components/NotificationBell";
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { colorForId, initials, timeAgo } from "../../lib/format";
@@ -42,15 +43,7 @@ export default function OverviewPage() {
     return null;
   }
   if (loading || !account) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="overview" />;
   }
 
   const maxLoad = Math.max(1, ...(data?.load.map((l) => l.count) ?? [1]));
@@ -72,8 +65,25 @@ export default function OverviewPage() {
 
         <main className="overview">
           {!data ? (
-            <div className="board-loading">
-              <div className="spinner" />
+            <div className="sk-body">
+              <div className="sk-cards-row">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <div className="sk-card" key={i}>
+                    <Sk w={90} h={11} />
+                    <Sk w={54} h={22} />
+                  </div>
+                ))}
+              </div>
+              <div className="sk-panels">
+                <div className="sk-card">
+                  <Sk w={140} h={13} style={{ marginBottom: 14 }} />
+                  <SkRows rows={4} />
+                </div>
+                <div className="sk-card">
+                  <Sk w={120} h={13} style={{ marginBottom: 14 }} />
+                  <SkRows rows={4} avatar />
+                </div>
+              </div>
             </div>
           ) : (
             <>

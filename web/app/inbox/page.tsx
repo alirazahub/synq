@@ -21,6 +21,7 @@ import type { AppNotification } from "@liveboard/shared";
 import { useAuth } from "../../hooks/useAuth";
 import { useNotifications } from "../../hooks/useNotifications";
 import { SideRail } from "../../components/SideRail";
+import { AppSkeleton } from "../../components/Skeleton";
 import { NotificationBell } from "../../components/NotificationBell";
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { timeAgo } from "../../lib/format";
@@ -107,15 +108,7 @@ export default function InboxPage() {
     return null;
   }
   if (loading || !account) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="list" />;
   }
 
   return (

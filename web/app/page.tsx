@@ -15,6 +15,7 @@ import { useAuth } from "../hooks/useAuth";
 import { getIdentity, saveIdentity, USER_COLORS, type LocalUser } from "../lib/identity";
 import { colorForId, initials } from "../lib/format";
 import { AppHeader } from "../components/AppHeader";
+import { AppSkeleton, SkRows } from "../components/Skeleton";
 import { ProfileCard } from "../components/ProfileCard";
 import { SideRail } from "../components/SideRail";
 import { NotificationBell } from "../components/NotificationBell";
@@ -62,15 +63,7 @@ export default function HomePage() {
   const { account, loading, logout } = useAuth();
 
   if (loading) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="dashboard" />;
   }
 
   if (!account) {
@@ -298,7 +291,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
           <section className="panel">
             <h2><CheckSquare size={15} /> My tasks due</h2>
             {tasks === null ? (
-              <p className="muted-note">Loading…</p>
+              <SkRows rows={3} />
             ) : tasks.length === 0 ? (
               <p className="muted-note">Tasks assigned to you appear here, due dates first.</p>
             ) : (
@@ -361,7 +354,7 @@ function Today({ name, email, selfId }: { name: string; email: string; selfId: s
               <Link className="panel-more" href="/boards">View all →</Link>
             </h2>
             {boards === null ? (
-              <p className="muted-note">Loading…</p>
+              <SkRows rows={3} />
             ) : boards.length === 0 ? (
               <p className="muted-note">No boards yet — create one on the right.</p>
             ) : (

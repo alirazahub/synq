@@ -17,6 +17,7 @@ import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
 import { useAuth } from "../../hooks/useAuth";
 import { SideRail } from "../../components/SideRail";
+import { AppSkeleton } from "../../components/Skeleton";
 import { NotificationBell } from "../../components/NotificationBell";
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { ScheduleForm } from "../../components/ScheduleForm";
@@ -316,15 +317,7 @@ export default function CalendarPage() {
     return null;
   }
   if (loading || !account) {
-    return (
-      <div className="home">
-        <main className="home-main">
-          <div className="board-loading">
-            <div className="spinner" />
-          </div>
-        </main>
-      </div>
-    );
+    return <AppSkeleton page="calendar" />;
   }
 
   const todayStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime();

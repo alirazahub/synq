@@ -16,6 +16,7 @@ import type { OrgRole, UserStatus } from "@liveboard/shared";
 import { SOCKET_URL } from "../lib/socket";
 import { authHeaders } from "../lib/auth";
 import { Avatar } from "./Avatar";
+import { Sk, SkRows } from "./Skeleton";
 
 export interface PersonProfile {
   id: string;
@@ -101,7 +102,16 @@ export function ProfileCard({
 
         {error && <p className="form-error">{error}</p>}
         {!profile && !error && (
-          <div className="board-loading"><div className="spinner" /></div>
+          <div className="sk-profile" aria-busy="true">
+            <div className="sk-row">
+              <Sk w={56} c />
+              <div className="sk-row-text">
+                <Sk w="55%" h={16} />
+                <Sk w="35%" h={11} />
+              </div>
+            </div>
+            <SkRows rows={3} />
+          </div>
         )}
 
         {profile && (

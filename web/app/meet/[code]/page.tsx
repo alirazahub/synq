@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Wordmark } from "../../../components/Logo";
+import { Sk } from "../../../components/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import type { Meeting } from "@liveboard/shared";
@@ -136,8 +137,13 @@ export default function MeetRoomPage() {
   if (!account || stage === "loading") {
     return (
       <div className="meet-room">
-        <div className="board-loading">
-          <div className="spinner" />
+        <div className="sk-lobby" aria-busy="true" aria-label="Loading meeting">
+          <Sk h={280} style={{ borderRadius: 16 }} />
+          <div className="sk-lobby-side">
+            <Sk w="70%" h={20} />
+            <Sk w="45%" h={12} />
+            <Sk h={44} style={{ borderRadius: 10, marginTop: 12 }} />
+          </div>
         </div>
       </div>
     );
