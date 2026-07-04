@@ -2457,4 +2457,82 @@ textarea { resize: vertical; }
 }
 .sk-lobby-side { display: flex; flex-direction: column; gap: 10px; }
 .sk-profile { display: flex; flex-direction: column; gap: 18px; padding: 8px 4px; }
+
+/* ═══════════ Mobile responsiveness ═══════════ */
+
+/* Back button in the chat thread header — hidden on desktop */
+.msg-back {
+  display: none; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: none; border: none; border-radius: 8px;
+  background: none; color: var(--text-dim); cursor: pointer; align-self: center;
+}
+.msg-back:hover { background: var(--surface-2); color: var(--text); }
+
+@media (max-width: 720px) {
+  /* The left rail becomes a fixed bottom navigation bar. */
+  .shell { flex-direction: column; }
+  .rail {
+    position: fixed; bottom: 0; left: 0; right: 0; top: auto;
+    width: 100%; height: 58px; flex-direction: row; align-items: center;
+    padding: 0 8px; gap: 2px;
+    border-right: none; border-top: 1px solid var(--line);
+    z-index: 90;
+  }
+  .rail-logo { display: none; }
+  .rail-items {
+    flex-direction: row; flex: 1; gap: 0;
+    justify-content: space-evenly; align-items: center;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .rail-items::-webkit-scrollbar { display: none; }
+  .rail-item { width: 40px; height: 40px; flex: none; }
+  .rail-bottom { margin-top: 0; display: flex; align-items: center; gap: 2px; flex: none; }
+  /* The account flyout opens upward, above the bottom bar. */
+  .account-menu.from-rail { left: auto; right: 0; bottom: calc(100% + 12px); top: auto; }
+  /* Keep page content clear of the fixed bar. */
+  .shell-main { padding-bottom: 58px; }
+  .shell-main.messages-wrap { height: calc(100vh - 58px); padding-bottom: 0; }
+  /* Toasts float above the bottom bar. */
+  .msg-toast-stack { bottom: 74px; }
+
+  /* Compact page headers */
+  .page-head { padding: 12px 14px; gap: 10px; }
+  .page-title { font-size: 18px; }
+  .sk-main { padding: 16px 14px; }
+
+  /* Modals go near-fullscreen */
+  .modal-backdrop { padding: 10px; }
+  .modal { max-height: 92vh; padding: 16px; border-radius: 12px; }
+
+  /* Admin table scrolls sideways instead of crushing columns */
+  .admin-users { overflow-x: auto; }
+  .admin-table { min-width: 620px; }
+
+  /* Filter chip rows scroll horizontally */
+  .inbox-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+  .inbox-filters::-webkit-scrollbar { display: none; }
+
+  /* Skeletons: hide the fake chat sidebar on small screens */
+  .sk-chat-side { display: none; }
+  .sk-chat { height: calc(100vh - 135px); }
+
+  /* Dashboard: tighter padding, full-width search */
+  .today { padding: 16px 14px 32px; }
+  .search-wrap { flex: 1; min-width: 0; }
+  .search-box { width: 100%; }
+  .search-menu { width: min(320px, calc(100vw - 28px)); }
+  .page-head-right { flex: 1 1 100%; }
+}
+
+/* Messages: on phones show either the sidebar or the thread, not both. */
+@media (max-width: 760px) {
+  .messages-wrap .msg-side { display: flex; }
+  .messages-wrap .msg-thread { display: none; }
+  .messages-wrap.pane-thread .msg-side { display: none; }
+  .messages-wrap.pane-thread .msg-thread { display: flex; }
+  .msg-back { display: inline-flex; }
+  .msg-thread-head { padding: 10px 12px; }
+  .msg-scroll { padding: 12px; }
+  .msg-compose.slack { padding: 8px 10px 12px; }
+}
 @media (max-width: 720px) { .sk-lobby { grid-template-columns: 1fr; max-width: 520px; margin: 0 auto; } }
