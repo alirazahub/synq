@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AlarmClock, CheckSquare, Info, Settings, ShieldCheck, SquareKanban, Video } from "lucide-react";
+import { AlarmClock, CheckSquare, Info, ShieldCheck, SquareKanban, Video } from "lucide-react";
 import type { Account } from "@liveboard/shared";
 import { useNotifications } from "../hooks/useNotifications";
 import { useMessageAlerts, type MessageToast } from "../hooks/useMessageAlerts";
@@ -88,9 +88,7 @@ export function SideRail({
         )}
       </div>
       <div className="rail-bottom">
-        <Link href="/settings" className={railCls(active === "settings")} title="Settings">
-          <Settings size={19} />
-        </Link>
+        {/* Settings lives in the account menu — no separate rail entry. */}
         <AccountMenu account={account} onLogout={onLogout} placement="rail" />
       </div>
 
