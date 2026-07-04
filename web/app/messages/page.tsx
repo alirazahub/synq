@@ -1,7 +1,7 @@
 ﻿"use client";
 import Link from "next/link";
 import { Wordmark } from "../../components/Logo";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Conversation, DirectMessage, OrgPerson } from "@liveboard/shared";
 import { SOCKET_URL } from "../../lib/socket";
 import { authHeaders } from "../../lib/auth";
@@ -183,7 +183,14 @@ export default function MessagesPage() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [reactFor, setReactFor] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  /** Set right after the first page arrives — jump straight to the bottom. */
+  const initialJumpRef = useRef(false);
+  /** Scroll metrics captured just before older messages are prepended. */
+  const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const typingSentAt = useRef(0);
   const typerTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -464,21 +471,62 @@ export default function MessagesPage() {
     };
   }, [account, markRead]);
 
-  /* Load the thread when a conversation is selected */
+  /* Load the thread when a conversation is selected — newest page only.
+     Older history is fetched lazily as the user scrolls up. */
   useEffect(() => {
     if (!activeId) return;
     setMessages([]);
+    setHasMore(false);
+    setLoadingOlder(false);
     setThreadFor(null);
     setTypers({});
     setEditingId(null);
-    fetch(`${SOCKET_URL}/api/conversations/${activeId}/messages`, { headers: authHeaders() })
-      .then((r) => (r.ok ? r.json() : { messages: [] }))
-      .then((d: { messages: DirectMessage[] }) => {
+    let cancelled = false;
+    fetch(`${SOCKET_URL}/api/conversations/${activeId}/messages?limit=50`, {
+      headers: authHeaders(),
+    })
+      .then((r) => (r.ok ? r.json() : { messages: [], hasMore: false }))
+      .then((d: { messages: DirectMessage[]; hasMore?: boolean }) => {
+        if (cancelled) return;
+        initialJumpRef.current = true;
         setMessages(d.messages);
+        setHasMore(!!d.hasMore);
         markRead(activeId);
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [activeId, markRead]);
+
+  /** Fetch the previous page when the user nears the top of the scroller. */
+  const loadOlder = useCallback(async () => {
+    const el = scrollRef.current;
+    if (!activeId || !hasMore || loadingOlder || !el) return;
+    const oldest = messages.find((m) => !m.parentId);
+    if (!oldest) return;
+    setLoadingOlder(true);
+    try {
+      const r = await fetch(
+        `${SOCKET_URL}/api/conversations/${activeId}/messages?limit=50&before=${oldest.ts}`,
+        { headers: authHeaders() }
+      );
+      if (!r.ok) throw new Error();
+      const d = (await r.json()) as { messages: DirectMessage[]; hasMore?: boolean };
+      // Anchor the viewport before React inserts the older rows above it.
+      prependAnchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
+      setMessages((cur) => {
+        const seen = new Set(cur.map((m) => m.id));
+        const older = d.messages.filter((m) => !seen.has(m.id));
+        return [...older, ...cur];
+      });
+      setHasMore(!!d.hasMore);
+    } catch {
+      prependAnchorRef.current = null;
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [activeId, hasMore, loadingOlder, messages]);
 
   const topLevel = useMemo(
     () => messages.filter((m) => !m.parentId && (!m.deleted || m.replyCount > 0)),
@@ -490,8 +538,29 @@ export default function MessagesPage() {
     [messages, threadFor]
   );
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  /* Scroll management — runs before paint so the user never sees a jump:
+     - conversation opened: land directly on the newest message (no animation)
+     - older page prepended: keep the viewport anchored where it was
+     - new message appended: follow only if already reading near the bottom */
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (prependAnchorRef.current) {
+      const { height, top } = prependAnchorRef.current;
+      prependAnchorRef.current = null;
+      el.scrollTop = el.scrollHeight - height + top;
+      return;
+    }
+    if (initialJumpRef.current) {
+      initialJumpRef.current = false;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const last = topLevel[topLevel.length - 1];
+    const mine = !!last && last.authorId === account?.id;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 320;
+    if (mine || nearBottom) el.scrollTop = el.scrollHeight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only length changes matter
   }, [topLevel.length, activeId]);
 
   /* Global message search (debounced) */
@@ -1630,7 +1699,23 @@ export default function MessagesPage() {
               </div>
 
               <div className={threadFor || detailsOpen ? "msg-body with-thread" : "msg-body"}>
-                <div className="msg-scroll">
+                <div
+                  className="msg-scroll"
+                  ref={scrollRef}
+                  onScroll={(e) => {
+                    if (e.currentTarget.scrollTop < 80) void loadOlder();
+                  }}
+                >
+                  {loadingOlder && (
+                    <div className="older-pill" role="status">
+                      <span className="spinner sm" /> Loading earlier messages…
+                    </div>
+                  )}
+                  {!loadingOlder && hasMore && (
+                    <button className="older-pill dim" onClick={() => void loadOlder()}>
+                      Show earlier messages
+                    </button>
+                  )}
                   {topLevel.map((m, i) => {
                     const prev = topLevel[i - 1];
                     const newDay = !prev || dayLabel(prev.ts) !== dayLabel(m.ts);

@@ -184,7 +184,19 @@ textarea { resize: vertical; }
   border: 3px solid var(--line); border-top-color: var(--live);
   animation: spin 0.8s linear infinite;
 }
+.spinner.sm { width: 13px; height: 13px; border-width: 2px; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Chat history pagination — pill shown at the top of the message list */
+.older-pill {
+  align-self: center; display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12px; color: var(--text-dim);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 12px; margin: 2px 0 6px;
+  flex: none;
+}
+.older-pill.dim { border-style: dashed; opacity: 0.75; cursor: pointer; }
+.older-pill.dim:hover { opacity: 1; color: var(--text); }
 
 .column {
   background: none; border: 1px solid transparent;

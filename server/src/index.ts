@@ -1146,9 +1146,9 @@ app.get("/api/conversations/:id/messages", requireAuth, async (req: AuthedReques
   const conv = await store.getConversation(String(req.params.id).slice(0, 64));
   if (!conv || !conv.memberIds.includes(req.auth!.sub))
     return res.status(404).json({ error: "Conversation not found" });
-  const messages = await store.getMessages(conv.id);
+  const all = await store.getMessages(conv.id);
   // Backfill fields for messages stored before newer features existed.
-  for (const m of messages) {
+  for (const m of all) {
     m.attachment ??= null;
     m.reactions ??= {};
     m.parentId ??= null;
@@ -1156,7 +1156,18 @@ app.get("/api/conversations/:id/messages", requireAuth, async (req: AuthedReques
     m.editedAt ??= null;
     m.deleted ??= false;
   }
-  res.json({ conversation: conv, messages });
+  // Cursor pagination, newest page first: ?limit=50&before=<ts of the oldest
+  // loaded top-level message>. The page is a window of top-level messages;
+  // their thread replies ride along so reply panes are always complete.
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const before = Number(req.query.before) || Number.POSITIVE_INFINITY;
+  const topLevel = all.filter((m) => !m.parentId && m.ts < before);
+  const page = topLevel.slice(-limit);
+  const pageIds = new Set(page.map((m) => m.id));
+  const messages = all.filter(
+    (m) => pageIds.has(m.id) || (m.parentId && pageIds.has(m.parentId))
+  );
+  res.json({ conversation: conv, messages, hasMore: topLevel.length > page.length });
 });
 
 /* ─── REST: public channels (browse / join / leave) ── */
