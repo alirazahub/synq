@@ -2521,6 +2521,10 @@ textarea { resize: vertical; }
   /* Keep page content clear of the fixed bar. */
   .shell-main { padding-bottom: 58px; }
   .shell-main.messages-wrap {
+    /* .shell is a COLUMN flex container on phones, so "flex: 1" (basis 0%)
+       overrides the height property in the main axis and lets the page grow
+       with its content. Pin the basis so the height rules actually apply. */
+    flex: 0 0 auto;
     height: calc(100vh - 58px);
     height: calc(100dvh - 58px);
     padding-bottom: 0;
