@@ -84,6 +84,7 @@ export function useBoard(boardId: string): BoardApi {
   const [error, setError] = useState<ServerError | null>(null);
   const [accessDenied, setAccessDenied] = useState<ServerError | null>(null);
   const socketRef = useRef<AppSocket | null>(null);
+  const typingTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => {
     const user = getIdentity();
@@ -117,7 +118,7 @@ export function useBoard(boardId: string): BoardApi {
     socket.on("chat:new", (msg) => setChat((c) => [...c.slice(-199), msg]));
     socket.on("chat:typing", ({ id, name }) => {
       setTypers((t) => ({ ...t, [id]: { name, ts: Date.now() } }));
-      setTimeout(
+      const timer = setTimeout(
         () =>
           setTypers((t) => {
             if (!t[id] || Date.now() - t[id].ts < 2400) return t;
@@ -127,6 +128,7 @@ export function useBoard(boardId: string): BoardApi {
           }),
         2500
       );
+      typingTimers.current.push(timer);
     });
     socket.on("card:focus", ({ id, cardId }) =>
       setCardFocus((f) => {
@@ -152,6 +154,8 @@ export function useBoard(boardId: string): BoardApi {
     });
 
     return () => {
+      for (const t of typingTimers.current) clearTimeout(t);
+      typingTimers.current = [];
       socket.disconnect();
       socketRef.current = null;
     };

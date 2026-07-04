@@ -572,9 +572,19 @@ textarea { resize: vertical; }
   overflow: hidden;
 }
 .msg-side {
-  border-right: 1px solid var(--line); overflow-y: auto; min-height: 0;
+  border-right: 1px solid var(--line); min-height: 0;
   display: flex; flex-direction: column; gap: 4px; padding-bottom: 16px;
 }
+.msg-side.slack-side { overflow: hidden; padding-bottom: 0; }
+/* Scrollable body below the fixed workspace header — critical on mobile where
+   the people picker and channel lists must not push content off-screen. */
+.msg-side-scroll {
+  flex: 1; min-height: 0; overflow-y: auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; gap: 4px; padding-bottom: 16px;
+}
+.messages-wrap > .msg-side,
+.messages-wrap > .msg-thread { min-height: 0; min-width: 0; }
 .msg-side-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 12px 12px 6px;
@@ -1657,6 +1667,7 @@ textarea { resize: vertical; }
   background: var(--sb-bg);
   color: var(--sb-text);
   border-right: 1px solid var(--line);
+  overflow: hidden;
 }
 .slack-side .ws-head { border-bottom: 1px solid var(--sb-line); align-items: center; }
 .slack-side .ws-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
